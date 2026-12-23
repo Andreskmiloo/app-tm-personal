@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chef de la casa</title>
+<meta name="claude:search" content="Chef familiar para el celular: menú diario y semanal con porciones para tres tipos de persona, ingredientes con tienda y precio, productos en oferta, días de descuento, diario de comidas y control de gasto. Se conversa con un chef que aprende los gustos. Colores de plaza de mercado: mango, berenjena y guayaba. También: planeador de comidas, menú semanal, lista de mercado, ofertas de supermercado.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400..900&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#1b0a22);--ink:light-dark(#2b1038,#fbeeff);--ink2:light-dark(#6a5474,#c4abcf);--linea:light-dark(#eadff0,#432552);
+--mango:light-dark(#ffc21a,#ffc21a);--sobre:#2b1038;--caja:light-dark(#fbf5fd,#2a1335);--guayaba:light-dark(#cf1c55,#ff7fa3);--guayaba-f:#cf1c55;
+--hoja:light-dark(#1d7a3c,#7ddb97);--ambar:light-dark(#955800,#ffc766);--rojo:light-dark(#b3201c,#ff9a92)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Gabarito,"Trebuchet MS",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(32px,7vw,46px);line-height:1.05;font-weight:800;text-wrap:balance}h2{font-size:24px;line-height:1.15;font-weight:800}h3{font-size:18px;line-height:1.25;font-weight:700}
+a{color:var(--guayaba)}small,.sub{color:var(--ink2);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;min-height:44px}
+:focus-visible{outline:3px solid var(--guayaba);outline-offset:2px}
+input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid var(--linea);border-radius:10px;background:var(--bg)}
+textarea{min-height:76px;resize:vertical}
+label{display:block;font-weight:600;font-size:15px}label>input,label>select,label>textarea{margin-top:4px;font-weight:400;font-size:16px}
+#app{min-height:100%;padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+.banda{padding:20px max(16px,env(safe-area-inset-right,0px),calc((100vw - 1080px)/2)) 20px max(16px,env(safe-area-inset-left,0px),calc((100vw - 1080px)/2))}
+.mango{background:var(--mango);color:var(--sobre)}.mango small,.mango .sub{color:#4e2f5c}
+.arriba{padding-top:max(14px,env(safe-area-inset-top,0px));display:flex;justify-content:space-between;align-items:center;gap:8px}.arriba .bt2{flex:none;min-width:44px;padding-inline:12px}.arriba b{flex:1;text-align:center;text-wrap:balance}.arriba+.heroe{margin-top:14px}.dos>.pila{align-content:start}.tit{display:flex;justify-content:space-between;align-items:baseline;gap:12px}.tit h2{flex:1}.tit .bt3{flex:none}
+.fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.entre{justify-content:space-between}.pila{display:grid;gap:12px}.pila>*{min-width:0}
+.bt{background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 16px;font-weight:700}
+.bt2{border:1.5px solid currentColor;border-radius:12px;padding:9px 14px;font-weight:600}
+.bt3{padding:8px 4px;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-align:start}
+.mango .bt{background:var(--sobre);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.seg{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.seg button{flex:none;border-radius:999px;padding:8px 16px;font-weight:600;border:1.5px solid var(--linea)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mango .seg button{border-color:#2b103855}.mango .seg button[aria-pressed=true]{background:var(--sobre);color:#fff;border-color:var(--sobre)}
+.heroe{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:center}
+.heroe svg{width:100%;max-width:400px;display:block;margin:auto}
+.comida{border-top:1.5px solid var(--linea);padding:18px 0;display:grid;gap:8px}
+.momento{color:var(--guayaba);font-weight:700}
+.plato-n{font-size:21px;font-weight:700;text-align:start;padding:0;min-height:0;line-height:1.2}
+.niv{display:inline-flex;gap:14px;flex-wrap:wrap;font-size:14px;font-weight:600}
+.n1{color:var(--hoja)}.n2{color:var(--ambar)}.n3{color:var(--rojo)}.n0{color:var(--ink2)}
+.caja{background:var(--caja);border-radius:14px;padding:16px}.caja.pila{align-content:start}
+.aviso{background:var(--guayaba-f);color:#fff;border-radius:14px;padding:14px 16px;font-weight:600}
+.barra{height:14px;border-radius:7px;background:var(--linea);overflow:hidden}.barra i{display:block;height:100%;background:var(--guayaba-f)}
+.mango .barra{background:#2b103826}
+.cifra{font-size:34px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+.dos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.auto{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
+.oferta{background:var(--caja);border-radius:14px;padding:14px;display:grid;gap:6px;align-content:start;text-decoration:none;color:var(--ink)}
+.pct{background:var(--mango);color:var(--sobre);font-weight:800;font-size:20px;border-radius:8px;padding:2px 9px;transform:rotate(-2deg);flex:none}
+.precio{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}s{color:var(--ink2);font-weight:400;font-size:15px}
+.est{font-size:14px;font-weight:700}
+.ing{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--linea)}.ing b{font-variant-numeric:tabular-nums}
+.dia{padding:16px 0;border-top:1.5px solid var(--linea);display:grid;gap:4px}.dia button{display:grid;grid-template-columns:92px minmax(0,1fr);gap:10px;text-align:start;padding:6px 0;align-items:baseline}
+.tic{display:flex;gap:10px;align-items:center;font-weight:400;min-height:44px;border-top:1px solid var(--linea)}.tic input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--guayaba-f);flex:none}.tic span{flex:1}.tic:has(:checked) span{text-decoration:line-through;color:var(--ink2)}
+.msj{max-width:86%;padding:12px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}.yo{background:var(--mango);color:var(--sobre);justify-self:end}.el{background:var(--caja);justify-self:start}
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1.5px solid var(--linea);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
+nav button{flex:1;max-width:130px;min-height:60px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--ink2);padding:4px 0}
+nav button[aria-current=page]{color:var(--guayaba)}nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+dialog{border:0;padding:0;width:min(100%,600px);max-width:100%;max-height:92dvh;margin:auto auto 0;border-radius:20px 20px 0 0;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#1b0a2299}dialog>form,dialog>div{padding:20px 16px calc(20px + env(safe-area-inset-bottom,0px));display:grid;gap:14px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px));margin:auto;width:fit-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 16px;z-index:9;display:flex;gap:12px;align-items:center}
+.escribe{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end}.escribe textarea{min-height:46px;max-height:140px}
+@media(min-width:700px){dialog{margin:auto;border-radius:20px}.heroe svg{max-width:360px}}
+@media(max-width:560px){.heroe{grid-template-columns:minmax(0,1fr);gap:10px}.heroe svg{max-width:270px}.dos{gap:10px}.cifra{font-size:28px}}
+@media(prefers-reduced-motion:no-preference){dialog[open]{animation:sube .2s ease-out}@keyframes sube{from{transform:translateY(24px);opacity:0}}}
+</style>
+</head>
+<body>
+<main id="app"><div class="banda mango"><h1>Chef de la casa</h1><p>Abriendo tu cocina…</p></div></main>
+<nav aria-label="Secciones">
+<button data-a="ir" data-v="hoy"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5"/><path d="M3 3v6M3 9v12M21 3v18M21 3c-2 1-2.500 4-2.500 8H21"/></svg>Hoy</button>
+<button data-a="ir" data-v="semana"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 2v5M16 2v5"/></svg>Semana</button>
+<button data-a="ir" data-v="ofertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.500" cy="7.500" r="1"/></svg>Ofertas</button>
+<button data-a="ir" data-v="gasto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></svg>Gasto</button>
+<button data-a="ir" data-v="chef"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14a4 4 0 1 1 1-7.900 4.500 4.500 0 0 1 8 0A4 4 0 1 1 17 14v7H7zM7 18h10"/></svg>Chef</button>
+</nav>
+<dialog id="dlg" aria-labelledby="dlg-t"></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="logica.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

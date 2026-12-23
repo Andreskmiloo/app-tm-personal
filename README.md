@@ -64,6 +64,7 @@ El GTFS y las teselas crudas no se guardan en el repositorio.
 
 ```bash
 node pruebas/planificador.prueba.js
+node pruebas/chef.prueba.js
 ```
 
 ## En vivo
@@ -71,6 +72,28 @@ node pruebas/planificador.prueba.js
 La app usa el conector de Croma de quien la abre. En esta instalación el conector se llama `api tm`
 (constante `SERVIDOR` en `app.js`). Herramientas que llama: `transmilenio_stop_arrivals`,
 `transmilenio_vehicles` y `transmilenio_alerts`. Planear rutas y ver horarios no gasta créditos.
+
+## Chef de la casa
+
+App aparte, en `chef/`. Arma el menú para tres personas (mayor de 90, deportista de 20 y adulto de 60) con
+ingredientes, tienda y precio; muestra productos en oferta y días de descuento, y lleva el gasto y lo que comen.
+No comparte datos ni código con A Tiempo.
+
+- `chef/index.html`, `chef/app.js`: pantallas. `chef/logica.js`: funciones puras, con pruebas.
+- `chef/base.json`: platos y descuentos con su fuente. `chef/precios.json`: precios y ofertas de Jumbo y Olímpica.
+- Se publica como artifact privado con `db`, `user`, `sample` (con `webSearch`), `dictation` y `tts`. Alergias, pesos,
+  barrio y gastos quedan solo en `data/users/<id>/`, nunca en el código.
+
+Actualizar precios (unos 35 segundos) y probar:
+
+```bash
+python3 herramientas/precios.py chef/base.json chef/precios.json
+node pruebas/chef.prueba.js
+```
+
+Reglas que el código hace cumplir: un alimento prohibido no aparece en el menú, máximo 3 comidas con res o cerdo por
+semana, asado el domingo y las carnes que se buscan en la web a máximo una hora de viaje. Éxito bloquea la lectura
+automática, así que sus productos no están en la lista. Olímpica pide no usar `&` ni `%` en las direcciones.
 
 ## Fuentes
 
