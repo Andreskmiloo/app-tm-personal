@@ -48,8 +48,17 @@ button:disabled{opacity:.5;cursor:default}
 .leyenda i{width:20px;height:20px;border-radius:50%;border:3px solid #fff;outline:1.5px solid #2b1038;flex:none}.leyenda small{display:block;font-weight:500}
 .trozo{cursor:pointer;transition:transform .25s cubic-bezier(.3,1.7,.5,1),opacity .2s}.trozo.sale{transform:translate(var(--x),var(--y))}.plato:has(.sale) .trozo:not(.sale){opacity:.4}
 .receta{display:grid;gap:32px}.receta>.pila{align-content:start}
-.modos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.modos button{display:grid;justify-items:center;align-content:center;padding:8px 4px;border:1.5px solid var(--linea);border-radius:12px;font-size:14px;line-height:1.25}.modos b{font-size:17px;font-variant-numeric:tabular-nums}.modos small{font-size:12px}
+.modos,.tira{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:4px 4px 6px;margin-inline:-4px;scroll-snap-type:x proximity}
+.modos button{flex:none;display:flex;gap:9px;align-items:center;text-align:start;padding:8px 12px;border:1.5px solid var(--linea);border-radius:12px;font-size:14px;line-height:1.25;scroll-snap-align:start}.modos b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.modos small{font-size:13px}.modos .ti{width:34px;height:34px;border-radius:9px}.modos .ln{width:20px;height:20px}
 .modos [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.modos [aria-pressed=true] small{color:inherit}
+.tira .puesto{flex:none;width:172px;scroll-snap-align:start}
+.veredicto{background:var(--mango);color:var(--sobre);border-radius:14px;padding:14px 16px;display:grid;gap:8px}.veredicto h3{font-size:21px;font-weight:800;flex:1;min-width:150px}.veredicto .sub{color:#4e2f5c}
+.otras summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-size:14px;font-weight:600;color:var(--guayaba);text-decoration:underline;text-underline-offset:3px}.otras{padding-left:0}.item:has(input) .otras{padding-left:32px}.otras .ti{width:32px;height:32px;border-radius:9px}.otras .ln{width:18px;height:18px}.otras .renglon{padding:7px 0;gap:10px;line-height:1.3}
+.tresc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;align-items:start}
+.kilos{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.kilos .cifra{font-size:46px}.pesar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:end}.mango input{background:#fff;color:#2b1038;border-color:#2b103855}
+.semd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.semd button{border:1.5px solid var(--linea);border-radius:10px;font-weight:700;padding:0}.semd [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}.semd button:disabled{opacity:1;background:var(--mango);color:var(--sobre);border-color:var(--mango)}
+.grafica{width:100%;height:auto;display:block}.dia.diario button{grid-template-columns:92px minmax(0,1fr);align-items:baseline}
+.tic.si:has(:checked) span{text-decoration:none;color:inherit}
 .puestos{display:grid;gap:16px;align-items:start}
 .puesto{position:relative;display:block;width:100%;background:var(--caja);border-radius:14px;overflow:hidden;text-align:start;padding:0 0 6px}
 .toldo{display:block;height:33px;filter:drop-shadow(0 3px 0 #2b103824)}
@@ -114,8 +123,8 @@ dialog::backdrop{background:#1b0a2299}dialog>form,dialog>div{padding:20px 16px c
 <nav aria-label="Secciones">
 <button data-a="ir" data-v="hoy"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5.5"/><path d="M3 3v6M3 9v12M21 3v18M21 3c-2 1-2.500 4-2.500 8H21"/></svg>Hoy</button>
 <button data-a="ir" data-v="semana"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 2v5M16 2v5"/></svg>Semana</button>
-<button data-a="ir" data-v="ofertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.500" cy="7.500" r="1"/></svg>Ofertas</button>
-<button data-a="ir" data-v="gasto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/></svg>Gasto</button>
+<button data-a="ir" data-v="ofertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V3h9l9 9-9 9z"/><circle cx="7.500" cy="7.500" r="1"/></svg>Comprar</button>
+<button data-a="ir" data-v="yo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12a9 9 0 0 1 9-1M12 12a9 9 0 0 0-5 7.500M12 12a9 9 0 0 1-3.500-8.300M7 4.500a12 12 0 0 1 12 2M3.500 15A12 12 0 0 0 14 20.500"/></svg>Yo</button>
 <button data-a="ir" data-v="chef"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14a4 4 0 1 1 1-7.900 4.500 4.500 0 0 1 8 0A4 4 0 1 1 17 14v7H7zM7 18h10"/></svg>Chef</button>
 </nav>
 <dialog id="dlg" aria-labelledby="dlg-t"></dialog>

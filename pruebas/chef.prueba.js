@@ -113,9 +113,12 @@ prueba('precios: la rebaja de un solo dia no se usa los demas dias', () => {
 });
 prueba('ofertas: enlace seguro, descuento coherente y cortes de asar bien clasificados', () => {
   assert(precios.ofertas.length > 100);
+  ['Jumbo', 'Olímpica', 'D1', 'Colsubsidio', 'Makro', 'Carulla'].forEach((t) => assert(Object.values(precios.ing).filter((l) => l.some((r) => r.t === t)).length > 25, t + ' trae pocos ingredientes'));
+  Object.values(precios.ing).flat().filter((r) => r.t === 'Plazas').forEach((r) => assert.equal(r.m, 1));
+  assert(precios.loncheras.length > 3); precios.loncheras.forEach((o) => assert(L.urlSegura(o.u) && o.l >= o.p, o.n));
   precios.ofertas.forEach((o) => {
     assert(L.urlSegura(o.u), o.n); assert(o.l >= o.p && Math.abs((1 - o.p / o.l) * 100 - o.d) < 1, o.n);
-    assert(o.d >= 5 || (o.cat === 'Carnes de asar' && o.k), o.n + ' sin rebaja');
+    assert(o.d >= 5 || o.t === 'D1' || (o.x && o.x[1] < o.p) || (o.cat === 'Carnes de asar' && o.k), o.n + ' sin rebaja');
   });
   const asar = precios.ofertas.filter((o) => o.cat === 'Carnes de asar');
   ['res', 'pollo', 'cerdo'].forEach((a) => assert(asar.some((o) => o.a === a), a));
@@ -148,7 +151,7 @@ prueba('recetas: pasos numerables, relojes y basicos de despensa', () => {
   base.platos.forEach((p) => {
     assert(Array.isArray(p.pasos) && p.pasos.length >= 2 && p.pasos.every((x) => x.length < 200), p.nombre);
     const suma = p.pasos.map(L.minutosPaso); assert(suma.every((m) => m <= Math.max(p.min, 30)), p.nombre + ' tiene un paso mas largo que la receta');
-    if (['res', 'cerdo', 'pollo'].includes(p.prot)) assert(/rosad|blanco por dentro|a presión|desm[eé]cha/i.test(p.pasos.join(' ')), p.nombre + ' no dice cuando esta cocida la carne');
+    if (['res', 'cerdo', 'pollo'].includes(p.prot)) assert(/rosad|blanc[oa] por dentro|a presión|desm[eé]cha/i.test(p.pasos.join(' ')), p.nombre + ' no dice cuando esta cocida la carne');
   });
   assert.deepEqual(L.listaPasos('Pica todo. Cocina 20 minutos. Sirve.'), ['Pica todo.', 'Cocina 20 minutos.', 'Sirve.']);
   assert.deepEqual(L.listaPasos([' a ', '', { x: 1 }, 'b']), ['a', 'b']);
@@ -182,4 +185,81 @@ prueba('mercado: junta tallo con tallos y escribe bien el plural', () => {
   assert.equal(l[0].items.length, 1); assert.equal(L.cantidad(l[0].items[0]), '3 tallos');
   assert.equal(L.cantidad({ cant: 1, unidad: 'latas' }), '1 lata'); assert.equal(L.cantidad({ cant: 3, unidad: 'manojo' }), '3 manojos'); assert.equal(L.cantidad({ cant: 2, unidad: 'und' }), '2 und');
 });
+const tienda = (o) => ({ ing: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Object.entries(v).map(([t, g]) => Object.assign({ t, n: k + ' kg', p: g * 1000, l: g * 1000, d: 0, u: 'https://a.co', g, e: 'por kilo' }, t === 'Plazas' ? { m: 1 } : {}))])) });
+const HOY = '2026-12-23', LISTA = [['Carne', 500, 'g'], ['Papa', 1000, 'g'], ['Tomate', 500, 'g']];
+prueba('comprar: por $300 no vale ir a otra tienda', () => {
+  const r = L.comprar(LISTA, tienda({ Carne: { Uno: 40, Dos: 60 }, Papa: { Uno: 4, Dos: 3.7 }, Tomate: { Uno: 5, Dos: 6 } }), HOY);
+  assert.deepEqual(r.tiendas, ['Uno']); assert.equal(Math.round(r.total), 26500); assert(!/Vale el viaje/.test(r.porque), r.porque);
+  const c = L.comprar(LISTA, tienda({ Carne: { Uno: 40, Dos: 60 }, Papa: { Uno: 4, Dos: 2 }, Tomate: { Uno: 5, Dos: 5 } }), HOY);
+  assert.deepEqual(c.tiendas, ['Uno']); assert(/Ir también a Dos solo ahorra \$2\.000: no vale el viaje/.test(c.porque), c.porque);
+});
+prueba('comprar: un ahorro grande si manda a dos tiendas', () => {
+  const r = L.comprar(LISTA, tienda({ Carne: { Uno: 60, Dos: 30 }, Papa: { Uno: 4, Dos: 9 }, Tomate: { Uno: 5, Dos: 12 } }), HOY);
+  assert.deepEqual(r.tiendas.slice().sort(), ['Dos', 'Uno']); assert(r.ahorro >= 4000); assert(/Vale el viaje/.test(r.porque), r.porque);
+  assert.deepEqual(L.comprar(LISTA, tienda({ Carne: { Uno: 60, Dos: 30 }, Papa: { Uno: 4, Dos: 9 }, Tomate: { Uno: 5, Dos: 12 } }), HOY, { min: 50000 }).tiendas.length, 1, 'el minimo lo pone la persona');
+});
+prueba('comprar: lo barato que falta no obliga a otro viaje, lo importante si', () => {
+  const p = tienda({ Carne: { Uno: 40 }, Papa: { Uno: 4 }, Tomate: { Uno: 5 }, Limón: { Dos: 4 } });
+  const r = L.comprar(LISTA.concat([['Limón', 60, 'g']]), p, HOY); assert.deepEqual(r.tiendas, ['Uno']); assert.deepEqual(r.menores, ['Limón']); assert(/cualquier tienda/.test(r.porque));
+  const q = L.comprar(LISTA, tienda({ Carne: { Dos: 40 }, Papa: { Uno: 4 }, Tomate: { Uno: 5 } }), HOY); assert.equal(q.tiendas.length, 2); assert(/Ninguna tienda lo tiene todo/.test(q.porque));
+  assert.deepEqual(L.comprar([['Nada', 1, 'g']], p, HOY).sin, ['Nada']);
+});
+prueba('comprar: la plaza al por mayor nunca gana y se respetan las tiendas escogidas', () => {
+  const p = tienda({ Carne: { Uno: 40, Plazas: 10 }, Papa: { Uno: 4, Plazas: 1, Dos: 3 }, Tomate: { Uno: 5, Plazas: 1, Dos: 4 } });
+  assert.deepEqual(L.comprar(LISTA, p, HOY).tiendas, ['Uno']); assert.equal(L.precioIng(LISTA[0], p, HOY).tienda, 'Uno'); assert.equal(L.precioIng(LISTA[0], p, HOY, 'Plazas').tienda, 'Plazas');
+  assert.deepEqual(L.comprar(LISTA.slice(1), p, HOY, { tiendas: ['Dos'] }).tiendas, ['Dos']);
+});
+prueba('caja: se paga el paquete completo, y lo que va por kilo se paga exacto', () => {
+  const p = { ing: { Arroz: [{ t: 'Uno', n: 'Arroz 3 kg', p: 9000, l: 9000, d: 0, g: 3, u: 'https://a.co' }, { t: 'Dos', n: 'Arroz granel', p: 4000, l: 4000, d: 0, g: 4, e: 'por kilo', u: 'https://a.co' }], Huevo: [{ t: 'Uno', n: 'Huevo x30', p: 15000, l: 15000, d: 0, und: 500, u: 'https://a.co' }] } };
+  const [a, b] = L.comparar(['Arroz', 250, 'g'], p, HOY); assert.equal(a.valor, 750); assert.equal(a.caja, 9000); assert.equal(b.caja, 1000);
+  assert.equal(L.comparar(['Huevo', 31, 'und'], p, HOY)[0].caja, 30000); assert.equal(L.comparar(['Huevo', 30, 'und'], p, HOY)[0].caja, 15000);
+});
+prueba('oferta vencida: vuelve al precio regular, y sin regular no se usa', () => {
+  const p = { ing: { Chuleta: [{ t: 'Ara', n: 'Chuleta', p: 10000, l: 12500, d: 20, g: 20, h: '2026-12-23', u: 'https://a.co' }], Huevo: [{ t: 'Ara', n: 'Huevo', p: 15000, l: 15000, d: 0, und: 500, h: '2026-12-23', u: 'https://a.co' }] } };
+  assert.equal(L.precioIng(['Chuleta', 500, 'g'], p, '2026-12-23').valor, 10000); assert.equal(Math.round(L.precioIng(['Chuleta', 500, 'g'], p, '2026-12-24').valor), 12500);
+  assert(L.precioIng(['Huevo', 1, 'und'], p, '2026-12-23')); assert.equal(L.precioIng(['Huevo', 1, 'und'], p, '2026-12-24'), null);
+  assert.equal(L.vigentes([{ n: 'x', p: 1, l: 2, d: 50, h: '2026-12-23' }, { n: 'y', p: 1, l: 1, d: 0, h: '2026-12-23' }], '2026-12-24').length, 0);
+});
+prueba('gustos: sin lentejas ni ahuyama y maximo una sopa por semana', () => {
+  const yo = persona({ tipo: 'deportista', gusta: 'arroz blanco, papa, leche, yogur, churrasco', noGusta: 'lentejas, ahuyama, sopas' });
+  ['2026-12-21', '2026-12-28', '2027-01-04', '2027-01-11'].forEach((l) => {
+    const m = todos(L.menuBase(base.platos, l, [yo], nada)); assert.equal(m.length, 28);
+    m.forEach((p) => assert(!p.ing.some((i) => /lenteja|ahuyama/i.test(i[0])), p.nombre)); assert(m.filter(L.esSopa).length <= 1);
+  });
+  assert(L.esSopa({ nombre: 'Crema de ahuyama' })); assert(!L.esSopa({ nombre: 'Arroz con crema' }));
+});
+prueba('meta: energia, proteina y ritmo sano; sin peso no inventa', () => {
+  const yo = { tipo: 'deportista', pesos: [], rangoPeso: [65, 69], rangoTalla: [180, 184], meta: 80, entrena: [2, 4] };
+  const a = L.metaDia(yo, '2026-12-23', [base.platos.find((p) => p.id === 'al19')], base.nutricion);
+  assert.equal(a.kg, 67); assert(a.aprox); assert.equal(a.tipo, 'descanso'); assert.equal(a.prot, 107); assert(a.kcal > 2600 && a.kcal < 3100, a.kcal); assert(a.da.prot > 40 && a.da.prot < 70, a.da.prot); assert.deepEqual(a.meses, [9, 18]);
+  assert.equal(L.metaDia(yo, '2026-12-24', [], base.nutricion).tipo, 'entreno'); assert.equal(L.metaDia(yo, '2026-12-27', [], base.nutricion).tipo, 'partido');
+  assert.equal(L.metaDia({ tipo: 'deportista', pesos: [] }, HOY, [], base.nutricion), null);
+  const b = L.metaDia(Object.assign({}, yo, { talla: 182, pesos: [{ kg: 80.5, fecha: HOY }] }), HOY, [], base.nutricion); assert(!b.aprox); assert(!b.meses);
+});
+prueba('completar: cubre lo que falta y no propone nada si ya alcanza', () => {
+  const op = [{ n: 'a', prot: 20, kcal: 400, costo: 3000 }, { n: 'b', prot: 25, kcal: 600, costo: 4000 }, { n: 'c', prot: 5, kcal: 100, costo: 5000 }];
+  assert.deepEqual(L.completar({ prot: 30, kcal: 1000 }, op).map((x) => x.n), ['a', 'b']); assert.deepEqual(L.completar({ prot: 0, kcal: 50 }, op), []);
+});
+prueba('recomendacion del dia: cambia con la fecha y respeta lo que no gusta', () => {
+  const yo = persona({ noGusta: 'banano', alergias: 'maní' }), vistos = new Set();
+  for (let i = 0; i < 14; i++) {
+    const r = L.recomendarHoy(base, precios, L.sumar(HOY, i), yo, nada); assert(r.fruta && r.nuevo && r.snack); vistos.add(r.nuevo.x.n);
+    assert(r.frutas.every((f) => f.ing[0] !== 'Banano')); assert(!r.snack.ing.some((x) => /banano|maní/i.test(x[0])), r.snack.nombre); assert(!/maní/i.test(r.nuevo.x.n)); assert.notEqual(r.fruta.r.tienda, 'Plazas');
+  }
+  assert(vistos.size >= 5, 'se repite mucho');
+  const g = L.resumenGustos([{ plato: L.recomendarHoy(base, precios, HOY, yo, nada).nuevo.x.n, persona: 'a', voto: -1 }], [], HOY); assert(!vistos.has(undefined)); assert.notEqual(norm1(L.recomendarHoy(base, precios, HOY, yo, g).nuevo.x.n), Object.keys(g.platos)[0]);
+});
+prueba('datos nuevos: loncheras, alimentos y nutricion completos', () => {
+  base.loncheras.forEach((x) => { assert(x.nombre && x.cuando && x.pasos.length > 1); x.ing.forEach((i) => { assert(L.SECCIONES.includes(i[3]), i[0]); assert(base.nutricion[i[0]], i[0]); assert(precios.ing[i[0]].length, i[0]); }); const n = L.nutrientes(x.ing, base.nutricion); assert(n.kcal > 250 && n.kcal < 900, x.nombre + ' ' + n.kcal); });
+  base.nuevos.forEach((x) => assert(x.porque && x.como && base.nutricion[x.n], x.n));
+  Object.entries(base.nutricion).forEach(([k, v]) => assert(v[0] >= 0 && v[0] <= 30 && v[1] > 0 && v[1] < 700, k));
+});
+prueba('avisos: solo rebajas reales, sin lo que no gusta ni lo ya avisado', () => {
+  const av = require('../herramientas/avisos.js'), f = (t, g, d) => ({ t, n: 'x kg', p: g * 1000 * (1 - d / 100), l: g * 1000, d, u: 'https://a.co', g: g * (1 - d / 100), e: 'por kilo' });
+  const p = { ing: { Papa: [f('Uno', 5, 40), f('Dos', 5, 0), f('Tres', 5.2, 0)], 'Baby beef': [f('Uno', 100, 30), f('Dos', 71, 0), f('Tres', 72, 0)], Lentejas: [f('Uno', 5, 40), f('Dos', 5, 0), f('Tres', 5, 0)] } };
+  const l = av.escoger(p, base, HOY, 'lentejas'); assert.deepEqual(l.map((x) => x.k), ['Papa'], 'el baby beef dice -30 % pero cuesta igual que en las otras');
+  assert(/Papa \$3\.000\/kg en Uno \(-40%\)/.test(av.mensaje(l))); assert.equal(av.escoger(p, base, HOY, 'lentejas', p).length, 0); assert.equal(av.mensaje([]), '');
+  assert(av.mensaje(av.escoger(precios, base, precios.fecha, '')).length <= 199);
+});
+function norm1(t) { return L.norm(t); }
 console.log(n + ' pruebas correctas');

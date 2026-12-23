@@ -6,7 +6,7 @@
   var DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   var MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
   var NIVEL = ['sin dato', 'baja', 'media', 'alta'], NUTRI = ['Grasa', 'Sal', 'Azúcar'];
-  var LISTAS = ['comidas', 'gastos', 'gustos', 'descuentos', 'menus', 'cocina'];
+  var LISTAS = ['comidas', 'gastos', 'gustos', 'descuentos', 'menus', 'cocina', 'vistos'];
   var CLASES = { super: 'Supermercados', plaza: 'Plazas', restaurante: 'Restaurantes', domicilio: 'Domicilios' };
 
   function perfilNuevo() {
@@ -14,16 +14,16 @@
       { id: 'mayor', tipo: 'mayor', nombre: 'Persona mayor', alergias: '', noGusta: '', gusta: '', condiciones: '', medicinas: '', pesos: [] },
       { id: 'deportista', tipo: 'deportista', nombre: 'Deportista', alergias: '', noGusta: '', gusta: '', condiciones: '', medicinas: '', pesos: [] },
       { id: 'adulto', tipo: 'adulto', nombre: 'Adulto', alergias: '', noGusta: '', gusta: '', condiciones: '', medicinas: '', pesos: [] }
-    ], zona: '', viaje: 60, presupuesto: 0, tarjetas: '', partidoHora: '', busqueda: {} };
+    ], zona: '', viaje: 60, presupuesto: 0, tarjetas: '', partidoHora: '', busqueda: {}, sinTiendas: [], viajeMin: 4000 };
   }
-  var S = { perfil: perfilNuevo(), comidas: [], gastos: [], gustos: [], descuentos: [], menus: [], cocina: [], platos: [], descBase: [], precios: { ing: {}, ofertas: [] } };
+  var S = { perfil: perfilNuevo(), comidas: [], gastos: [], gustos: [], descuentos: [], menus: [], cocina: [], vistos: [], platos: [], descBase: [], base: { loncheras: [], nuevos: [], nutricion: {} }, leidos: { ing: {}, ofertas: [] }, precios: { ing: {}, ofertas: [] } };
   var nube = { estado: 'cargando', db: null, uid: null, cola: {} };
   var vista = 'hoy', fechaVer = null, quien = 1, pestOf = 'productos', filtro = { q: '', cat: 'Todas', a: 'todas', tienda: 'Todas', orden: 'pct', n: 40 };
   var muestra = null, voz = null, dictado = null, puedeBuscar = false;
   var chat = { turnos: [], ocupado: false, parcial: '', ctl: null, oyendo: false, base: '', borrador: '' };
   var tarea = '', abierto = null, tareaCtl = null;
   /* mom: comida que se mira. parteSel: parte del plato tocada. modoT: comprar todo en esa tienda. diaT: dia elegido por tienda. */
-  var mom = momentoAhora(), parteSel = '', modoT = '', diaT = {}, relojes = {}, audio = null;
+  var mom = momentoAhora(), parteSel = '', modoT = '', modoS = '', diaT = {}, relojes = {}, audio = null;
   function momentoAhora() { var x = new Date().getHours(); return x < 10 ? 'desayuno' : x < 15 ? 'almuerzo' : x < 18 ? 'onces' : 'comida'; }
 
   /* ---------- utilidades ---------- */
@@ -79,7 +79,7 @@
           if (f.some(function (x) { return x.metadata && x.metadata.fromCache; })) throw new Error('sin confirmar');
           if (f[0].exists) S.perfil = Object.assign(perfilNuevo(), JSON.parse(JSON.stringify(f[0].data())));
           LISTAS.forEach(function (l, i) { S[l] = f[i + 1].docs.map(function (d) { return JSON.parse(JSON.stringify(d.data())); }); });
-          nube.estado = 'listo';
+          mezclar(); nube.estado = 'listo';
         });
       });
     }).catch(function () { nube.estado = 'error'; }).then(pintar);
@@ -104,6 +104,28 @@
     }).catch(function () { /* sin dictado */ });
   }
 
+  /* ---------- compra: precios leidos mas los que anota la persona ---------- */
+  /* Un precio anotado vale 21 dias. Sirve para tiendas que no dejan leer su pagina, como Exito. */
+  function mezclar() {
+    var ing = Object.assign({}, S.leidos.ing);
+    S.vistos.forEach(function (v) {
+      if (L.dias(v.fecha, hoy()) > 21 || !ing[v.ing]) return;
+      var kilo = v.unidad === 'g', g = kilo ? v.precio / v.cant : 0, t = S.base.nutricion[v.ing], r = { t: v.tienda, n: 'Precio que anotaste el ' + larga(v.fecha), p: Math.round(kilo ? g * 1000 : v.precio), d: 0, u: '', propio: 1, e: kilo ? 'por kilo' : '' };
+      r.l = r.p; if (kilo) { r.g = g; if (t && t[2]) r.und = g * t[2]; } else r.und = v.precio / v.cant;
+      ing[v.ing] = ing[v.ing].filter(function (x) { return x.t !== v.tienda; }).concat([r]);
+    });
+    S.precios = Object.assign({}, S.leidos, { ing: ing });
+  }
+  function tiendas() { var l = []; Object.keys(S.precios.ing).forEach(function (k) { S.precios.ing[k].forEach(function (r) { if (!r.m && l.indexOf(r.t) < 0) l.push(r.t); }); }); return l; }
+  function activas() { var no = S.perfil.sinTiendas || [], l = tiendas().filter(function (t) { return no.indexOf(t) < 0; }); return l.length ? l : tiendas(); }
+  /* modo vacio: lo que conviene. Una tienda: todo ahi. */
+  function compra(ing, modo) {
+    if (!modo) return L.comprar(ing, S.precios, hoy(), { tiendas: activas(), min: S.perfil.viajeMin });
+    var filas = ing.map(function (x) { return { nombre: x[0], cant: x[1], unidad: x[2], r: L.precioIng(x, S.precios, hoy(), modo) }; });
+    return { modo: modo, tiendas: [modo], filas: filas, total: filas.reduce(function (a, f) { return a + (f.r ? f.r.valor : 0); }, 0), caja: filas.reduce(function (a, f) { return a + (f.r ? f.r.caja : 0); }, 0), sin: filas.filter(function (f) { return !f.r; }).map(function (f) { return f.nombre; }) };
+  }
+  function costoDe(ing) { var c = compra(ing, ''); return { total: c.total, faltan: c.sin.length + c.faltan.length, tiendas: c.tiendas }; }
+
   /* ---------- menu ---------- */
   function saber() { return L.resumenGustos(S.gustos, S.comidas, hoy()); }
   /* Menu de la semana. Lo guardado se revisa siempre contra las alergias actuales. */
@@ -115,7 +137,7 @@
       return r;
     });
     var s = L.menuBase(S.platos, inicio, S.perfil.familia, saber(), prop || null);
-    s.compra = m && m.compra || {}; s.origen = m && m.origen || 'base'; return s;
+    s.compra = m && m.compra || {}; s.extra = m && m.extra || []; s.origen = m && m.origen || 'base'; return s;
   }
   /* Un plato base guardado antes toma los ingredientes y pasos actuales de base.json. */
   function alCorriente(p) { return p && S.platos.filter(function (x) { return x.nombre === p.nombre; })[0] || p; }
@@ -206,12 +228,11 @@
       seg('quien', S.perfil.familia.map(function (x, i) { return [i, x.nombre]; }), quien) + '<p id="plato-t" aria-live="polite">' + textoPlato(p, per) + '</p></div>';
   }
   function metaProteina(p) {
-    var w = (p.pesos || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; })[0], kg = w ? +w.kg : 0;
+    var m = p.tipo === 'deportista' && L.metaDia(p, hoy(), [], S.base.nutricion), w = L.ultimoPeso(p), kg = m ? m.kg : w ? +w.kg : 0;
     if (/rinon|renal|dialisis/.test(L.norm(p.condiciones))) return 'Proteína: la cantidad la fija su médico por el riñón.';
-    var f = p.tipo === 'deportista' ? 1.6 : 1;
     if (p.tipo === 'adulto') return 'Verdura primero, carne sin grasa visible y nada de salero en la mesa.';
     if (!kg) return 'Escribe el peso en Familia para calcular su proteína diaria.';
-    var g = Math.round(kg * f), n = p.tipo === 'deportista' ? 4 : 5;
+    var g = Math.round(kg * (p.tipo === 'deportista' ? 1.6 : 1)), n = p.tipo === 'deportista' ? 4 : 5;
     return 'Proteína: ' + (p.tipo === 'mayor' ? 'al menos ' : 'unos ') + g + ' g al día, repartidos en ' + n + ' momentos de ' + Math.round(g / n) + ' g.';
   }
   function partido(f) {
@@ -225,7 +246,7 @@
   /* ---------- pantallas ---------- */
   var V = {};
   /* ---------- tiendas: cada una con su color y su icono. Son colores de esta app, no logos ---------- */
-  var TIENDAS = [[/jumbo/, '#1d7a3c', '#fff', 'carro'], [/olimpica/, '#1f5fbf', '#fff', 'canasta'], [/exito|carulla/, '#ffcf3d', '#2b1038', 'bolsa'], [/\bd1\b/, '#d4372c', '#fff', 'bolsa'], [/\bara\b/, '#e8621a', '#2b1038', 'bolsa'], [/campesin|plaza/, '#8a4b1f', '#fff', 'hoja'], [/colsubsidio/, '#0e7c86', '#fff', 'canasta']];
+  var TIENDAS = [[/jumbo/, '#1d7a3c', '#fff', 'carro'], [/olimpica/, '#1f5fbf', '#fff', 'canasta'], [/exito/, '#ffcf3d', '#2b1038', 'bolsa'], [/carulla/, '#5b7a10', '#fff', 'hoja'], [/makro/, '#243b73', '#fff', 'carro'], [/\bd1\b/, '#d4372c', '#fff', 'bolsa'], [/\bara\b/, '#e8621a', '#2b1038', 'bolsa'], [/campesin|plaza/, '#8a4b1f', '#fff', 'hoja'], [/colsubsidio/, '#0e7c86', '#fff', 'canasta']];
   var DIBUJO_T = {
     carro: '<path d="M2 4h3l3 11h10l3-8H6"/><circle cx="9.500" cy="19.500" r="1.500"/><circle cx="16.500" cy="19.500" r="1.500"/>',
     canasta: '<path d="M3 10h18l-2 10H5zM7 10l4-6M17 10l-4-6M9 14v3M15 14v3"/>',
@@ -242,10 +263,32 @@
   function puesto(n, o) {
     return '<section class="puesto"' + pinta(n) + (o.caja ? ' data-caja' : '') + '><span class="toldo"></span>' + (o.pct ? '<span class="pct cuelga">' + o.pct + '</span>' : '') + '<div class="letrero">' + insignia(n) + '<h3>' + h(n) + '</h3></div>' + o.cuerpo + '</section>';
   }
+  /* El mismo producto en las demas tiendas, para la cantidad que pide la receta. */
+  function esDe(l) { return 'Es ' + l.map(function (x) { return x === 'ternera' ? 'de ternera' : x; }).join(' y ').replace(' y importado', ' e importado'); }
+  function enOtras(x) {
+    var no = S.perfil.sinTiendas || [], l = L.comparar([x.nombre, x.cant, x.unidad], S.precios, hoy()).filter(function (r) { return no.indexOf(r.tienda) < 0; }), v = [];
+    l = l.filter(function (r) { return v.indexOf(r.tienda) < 0 && v.push(r.tienda); }); if (l.length < 2) return '';
+    return '<details class="otras"><summary>Comparar en ' + l.length + ' tiendas</summary>' + l.map(function (r) {
+      return '<div class="renglon">' + insignia(r.tienda) + '<span><b>' + h(r.tienda) + '</b>' + (r.m ? ', al por mayor' : '') + '<br><small>' + link(r.u, r.n) + (r.clase.length ? '. ' + esDe(r.clase) : '') + '</small></span><b>' + pesos(r.valor) + '</b></div>';
+    }).join('') + '<button class="bt3" data-a="anotar" data-v="' + h(x.nombre) + '">Anotar otro precio que vi</button></details>';
+  }
   function filaCompra(x, c) {
-    var r = x.r, t = '<span><b>' + h(x.nombre) + '</b>, ' + h(L.cantidad(x)) + '</span><b>' + (r ? pesos(r.valor) : '') + '</b>';
-    return '<div class="item">' + (c ? '<label class="tic" for="' + c.id + '"><input type="checkbox" id="' + c.id + '" ' + c.dato + ' data-val="' + (r ? r.valor : 0) + '"' + (c.si ? ' checked' : '') + '>' + t + '</label>' : '<div class="tic">' + t + '</div>') +
-      '<small>' + (r ? (r.d ? '<span class="pct mini">-' + r.d + ' %</span> ' : '') + link(r.u, r.n) + ', ' + pesos(r.p) + (r.e ? ' ' + r.e : '') : 'No lo vi en línea' + (c && c.solo ? ' en ' + h(c.solo) : '') + '. Búscalo en plaza o D1') + (NOTA[x.nombre] ? '. ' + NOTA[x.nombre] : '') + '</small></div>';
+    var r = x.r, q = x.menor, val = r ? r.valor : q ? q.valor : 0, t = '<span><b>' + h(x.nombre) + '</b>, ' + h(L.cantidad(x)) + '</span><b>' + (r ? pesos(val) : q ? 'cerca de ' + pesos(val) : '') + '</b>';
+    return '<div class="item">' + (c ? '<label class="tic" for="' + c.id + '"><input type="checkbox" id="' + c.id + '" ' + c.dato + ' data-val="' + val + '"' + (c.si ? ' checked' : '') + '>' + t + '</label>' : '<div class="tic">' + t + '</div>') +
+      '<small>' + (r ? (r.d ? '<span class="pct mini">-' + r.d + ' %</span> ' : '') + link(r.u, r.n) + ', ' + pesos(r.p) + (r.e ? ' ' + r.e : '') + (r.clase.length ? '. ' + esDe(r.clase) : '') + (r.x ? '. Llevando ' + r.x[0] + ' o más: ' + pesos(r.x[1]) : '') : q ? 'Lo consigues en cualquier tienda' : 'No lo vi en línea' + (c && c.solo ? ' en ' + h(c.solo) : '') + '. Búscalo en la plaza') + (NOTA[x.nombre] ? '. ' + NOTA[x.nombre] : '') + '</small>' + enOtras(x) + '</div>';
+  }
+  /* Que tienda conviene y por que. */
+  function veredicto(c, donde) {
+    if (!c.tiendas.length) return '';
+    var t = c.tiendas, uno = t.length === 1;
+    return '<div class="veredicto"><div class="fila">' + t.map(insignia).join('') + '<h3>' + (c.modo ? (c.modo === 'Plazas' ? 'En plaza, al por mayor' : 'Todo en ' + h(c.modo)) : uno ? 'Compra ' + (c.faltan.length || c.menores.length ? 'en ' : 'todo en ') + h(t[0]) : 'Ve a ' + h(t.slice(0, -1).join(', ') + ' y ' + t[t.length - 1])) + '</h3></div>' +
+      '<p>' + (c.modo === 'Plazas' ? 'Precio promedio al por mayor' + (S.precios.plazas && S.precios.plazas.hasta ? ' de la semana que terminó el ' + larga(S.precios.plazas.hasta) : '') + ', según el DANE. Al detal suele costar más: úsalo para comparar.' : c.modo ? (c.sin.length ? 'Ahí no vi ' + h(enLista(c.sin).toLowerCase()) + '.' : 'Tiene todo.') : h(c.porque)) + '</p>' +
+      (c.caja > c.total * 1.1 && c.modo !== 'Plazas' ? '<p class="sub">Usas ' + pesos(c.total) + '. En caja pagas cerca de ' + pesos(c.caja) + ', porque hay productos que vienen en paquete y te sobra para otros días.</p>' : '') + '</div>';
+  }
+  function modos(ing) {
+    var r = compra(ing, ''), l = [['', 'Lo que conviene', r.total, r.sin.length + r.faltan.length + r.menores.length]].concat(r.solas.map(function (x) { return [x.tiendas[0], x.tiendas[0], x.total, x.faltan.length + x.menores.length + r.sin.length]; }).filter(function (x) { return x[0]; }));
+    var z = compra(ing, 'Plazas'); if (z.total) l.push(['Plazas', 'Plazas', z.total, z.sin.length]);
+    return '<div class="modos" role="group" aria-label="Dónde comprar">' + l.map(function (x) { return '<button data-a="modo" data-v="' + h(x[0]) + '" aria-pressed="' + (x[0] === modoT) + '">' + (x[0] ? insignia(x[0]) : '') + '<span>' + h(x[1]) + '<b>' + pesos(x[2]) + '</b>' + (x[3] ? '<small>le falta' + (x[3] > 1 ? 'n ' + x[3] : ' 1') + '</small>' : '<small>tiene todo</small>') + '</span></button>'; }).join('') + '</div>';
   }
   /* Un puesto por tienda con lo que se compra ahi. casilla(fila, i) da los datos para marcar; sin ella solo se mira. */
   function puestos(filas, casilla) {
@@ -255,8 +298,8 @@
         var s = x.sec && x.sec !== antes ? '<p class="secc"><b>' + x.sec + '</b>' + mejorAqui(x.sec, g.tienda) + '</p>' : ''; antes = x.sec;
         return s + filaCompra(x, casilla && casilla(x, n++));
       }).join('');
-      return puesto(g.tienda || 'Por buscar', { caja: casilla, pct: g.max ? (g.rebajas > 1 ? 'hasta ' : '') + '-' + g.max + ' %' : '', cuerpo:
-        '<p class="cuenta"><span class="cifra suma">' + (g.tienda ? pesos(g.suma) : 'Sin precio') + '</span> <span class="sub"><span class="cuantos">' + g.filas.length + (g.filas.length === 1 ? ' producto' : ' productos') + '</span>' + '</span>' + (g.ahorro >= 50 ? '<span class="ahorro">Con las rebajas ahorras ' + pesos(g.ahorro) + '</span>' : '') + '</p>' + (casilla ? '<div class="barra"><i style="width:0"></i></div>' : '') + cuerpo + (g.tienda ? '<p class="pie">' + link(mapa(g.tienda), 'Ver la sede más cercana') + '</p>' : '') });
+      return puesto(g.tienda || (g.filas.every(function (x) { return x.menor; }) ? 'Tienda del barrio' : 'Por buscar'), { caja: casilla, pct: g.max ? (g.rebajas > 1 ? 'hasta ' : '') + '-' + g.max + ' %' : '', cuerpo:
+        '<p class="cuenta"><span class="cifra suma">' + (g.tienda ? pesos(g.suma) : g.filas.some(function (x) { return x.menor; }) ? pesos(g.filas.reduce(function (a, x) { return a + (x.menor ? x.menor.valor : 0); }, 0)) : 'Sin precio') + '</span> <span class="sub"><span class="cuantos">' + g.filas.length + (g.filas.length === 1 ? ' producto' : ' productos') + '</span></span>' + (g.ahorro >= 50 ? '<span class="ahorro">Con las rebajas ahorras ' + pesos(g.ahorro) + '</span>' : '') + '</p>' + (casilla ? '<div class="barra"><i style="width:0"></i></div>' : '') + cuerpo + (g.tienda ? '<p class="pie">' + link(mapa(g.tienda === 'Plazas' ? 'plaza de mercado' : g.tienda), g.tienda === 'Plazas' ? 'Ver plazas cercanas' : 'Ver la sede más cercana') + '</p>' : '') });
     }).join('') + '</div>';
   }
   function mejorAqui(sec, tienda) {
@@ -288,12 +331,9 @@
     }).join('') + '</div>';
   }
   function receta(p, f, m) {
-    var k = marca(f, m, p), ya = menu(L.lunes(f)).compra, c = L.costoPlato(p, S.precios, hoy(), modoT), l = L.listaPasos(p.pasos), hayReloj = false;
-    var modos = [''].concat(L.resumenTiendas(S.precios.ofertas).map(function (x) { return x.t; }));
-    return '<div class="receta"><div class="pila"><h2>Ingredientes</h2>' + niveles(p.nivel) + '<p id="falta" aria-live="polite"></p><div class="modos" role="group" aria-label="Dónde comprar">' + modos.map(function (t) {
-      var y = L.costoPlato(p, S.precios, hoy(), t);
-      return '<button data-a="modo" data-v="' + h(t) + '" aria-pressed="' + (t === modoT) + '"><span>' + (t ? 'Solo ' + h(t) : 'Más barato') + '</span><b>' + pesos(y.total) + '</b>' + (y.faltan ? '<small>sin ' + y.faltan + (y.faltan === 1 ? ' producto' : ' productos') + '</small>' : '') + '</button>';
-    }).join('') + '</div>' + puestos(c.filas, function (x, i) { var q = L.claveIng(x.nombre, x.unidad); return { id: 'r-' + i, dato: 'data-r="' + h(q) + '"', si: q in k.t ? k.t[q] : ya[q], solo: modoT }; }) + despensa(p) + notaPrecios() + '</div>' +
+    var k = marca(f, m, p), ya = menu(L.lunes(f)).compra, c = compra(p.ing, modoT), l = L.listaPasos(p.pasos), hayReloj = false;
+    return '<div class="receta"><div class="pila"><h2>Ingredientes</h2>' + niveles(p.nivel) + modos(p.ing) + veredicto(c) + '<p id="falta" aria-live="polite"></p>' +
+      puestos(c.filas, function (x, i) { var q = L.claveIng(x.nombre, x.unidad); return { id: 'r-' + i, dato: 'data-r="' + h(q) + '"', si: q in k.t ? k.t[q] : ya[q], solo: modoT }; }) + despensa(p) + notaPrecios() + '</div>' +
       '<div class="pila"><div class="tit"><h2>Preparación</h2><b id="pa-n"></b></div>' + (p.antes ? '<p class="caja"><b>Empieza antes.</b> ' + h(p.antes) + '</p>' : '') + (l.length ? '<div class="barra"><i id="pa-b" style="width:0"></i></div><ol class="pasos" id="pa-l">' + l.map(function (t, i) {
         var min = L.minutosPaso(t); if (min) hayReloj = true;
         return '<li><button class="paso" data-a="paso" data-v="' + i + '" aria-pressed="' + !!k.p[i] + '"><span class="num">' + (i + 1) + '</span><span>' + h(t) + '</span></button>' + (min || voz ? '<div class="fila util">' + (min ? '<button class="bt2" data-a="reloj" data-v="' + i + '" data-min="' + min + '">Reloj de ' + min + ' min</button>' : '') + (voz ? '<button class="bt3 oir" data-a="oir" data-v="' + i + '">Escuchar</button>' : '') + '</div>' : '') + '</li>';
@@ -339,14 +379,14 @@
     var t = '<header class="banda mango pila"><div class="arriba"><button class="bt2" data-a="dia" data-v="-1" aria-label="Día anterior">‹</button><b>' + (f === hoy() ? 'Hoy, ' : '') + larga(f) + '</b><button class="bt2" data-a="dia" data-v="1" aria-label="Día siguiente">›</button><button class="bt2" data-a="familia">Familia</button></div>' +
       '<div class="momentos" role="group" aria-label="Comida del día">' + L.MOMENTOS.map(function (m) { var si = anotada(m); return '<button data-a="mom" data-v="' + m + '" aria-pressed="' + (m === mom) + '">' + svg(ICONO_M[m]) + '<span>' + NOMBRE[m] + '</span>' + (si ? '<small>Anotada</small>' : '') + '</button>'; }).join('') + '</div>';
     if (p) {
-      var c = L.costoPlato(p, S.precios, hoy(), modoT);
+      var c = compra(p.ing, modoT); c.faltan = c.sin.length;
       t += '<div class="heroe"><div class="pila"><h1>' + h(p.nombre) + '</h1><p class="datos">' + (p.min ? '<span><b>' + p.min + ' min</b> en la cocina</span>' : '') + '<span><b>' + textoCosto(c, p) + '</b> para los tres</span></p><div class="fila">' + (f > hoy() ? '' : '<button class="bt" data-a="comimos" data-m="' + mom + '">' + (anotada(mom) ? 'Editar lo anotado' : 'Lo comimos') + '</button>') + '<button class="bt2" data-a="cambiar" data-m="' + mom + '">Cámbialo</button></div></div>' + platoVivo(p, per) + '</div>';
     } else t += '<h1>' + NOMBRE[mom] + ' por definir</h1><p>No hay un plato base sin alergias para este momento. Pídele uno al chef.</p><button class="bt" data-a="ir" data-v="chef">Hablar con el chef</button>';
     t += '</header>' + avisoNube();
     if (av.length) t += '<section class="banda pila">' + av.map(function (x) { return '<div class="' + (/poco en|Bajó/.test(x[1]) ? 'aviso' : 'caja') + '"><b>' + h(x[0]) + '.</b> ' + h(x[1]) + '</div>'; }).join('') + '</section>';
     if (p) t += '<section class="banda">' + receta(p, f, mom) + '</section>';
     var man = menuDia(L.sumar(f, 1)), rem = L.MOMENTOS.map(function (m) { return man[m]; }).filter(function (x) { return x && /noche/.test(x.antes || ''); });
-    return t + '<section class="banda pila">' + rem.map(function (x) { return '<div class="caja"><h3>Para mañana</h3><p>' + h(x.antes) + ' Es para ' + h(x.nombre.charAt(0).toLowerCase() + x.nombre.slice(1)) + '.</p></div>'; }).join('') + partido(f) + tarjetasHoy() +
+    return t + '<section class="banda pila">' + rem.map(function (x) { return '<div class="caja"><h3>Para mañana</h3><p>' + h(x.antes) + ' Es para ' + h(x.nombre.charAt(0).toLowerCase() + x.nombre.slice(1)) + '.</p></div>'; }).join('') + (f === hoy() ? paraTi() : '') + partido(f) + tarjetasHoy() +
       '<div class="caja pila"><div class="fila entre"><h3>Gasto de la semana</h3><b>' + pesos(g.semana) + (g.presupuesto ? ' de ' + pesos(g.presupuesto) : '') + '</b></div>' + (g.presupuesto ? barra(g.parte) : '<button class="bt3" data-a="familia">Poner un presupuesto semanal</button>') + '</div>' +
       '<p class="sub">Los niveles de grasa, sal y azúcar son estimados. El chef orienta la comida, no reemplaza al médico ni al nutricionista.</p>' + guias() + '</section>';
   };
@@ -354,20 +394,25 @@
     ['OMS', 'https://www.who.int/es/news-room/fact-sheets/detail/healthy-diet', 'menos de 5 g de sal al día y azúcares libres por debajo del 10 % de la energía.'],
     ['ESPEN', 'https://ueaeprints.uea.ac.uk/83181/7/1_s2.0_S0261561422000346_main.pdf', 'en personas mayores, al menos 1 g de proteína por kilo al día y evitar dietas muy restrictivas.'],
     ['Morton y otros, 2018', 'https://pubmed.ncbi.nlm.nih.gov/28698222/', 'cerca de 1,6 g de proteína por kilo al día para ganar músculo entrenando fuerza.'],
+    ['Iraki y otros, 2019', 'https://pubmed.ncbi.nlm.nih.gov/31247944/', 'para ganar músculo, comer 10 a 20 % más de lo que se gasta y subir de 0,25 a 0,5 % del peso por semana.'],
+    ['Mifflin y otros, 1990', 'https://pubmed.ncbi.nlm.nih.gov/2305711/', 'fórmula usada para estimar la energía del día.'],
+    ['Cleveland Clinic', 'https://health.clevelandclinic.org/when-do-men-stop-growing', 'la mayoría de los hombres deja de crecer cerca de los 18 años.'],
+    ['USDA', 'https://fdc.nal.usda.gov/', 'proteína y energía de cada alimento, de su tabla SR Legacy de 2018.'],
+    ['DANE, SIPSA', 'https://www.dane.gov.co/index.php/estadisticas-por-tema/agropecuario/sistema-de-informacion-de-precios-sipsa/componente-precios-mayoristas', 'precios al por mayor en plazas y frigoríficos de Bogotá.'],
     ['WCRF', 'https://www.wcrf.org/diet-activity-and-cancer/cancer-prevention-recommendations/limit-red-and-processed-meat/', 'res y cerdo cuentan como carne roja: unas 3 porciones por semana, de 350 a 500 g ya cocida.'],
     ['ICBF', 'https://www.icbf.gov.co/guias-alimentarias-basadas-en-alimentos-para-la-poblacion-colombiana-mayor-de-2-anos', 'guías alimentarias para la población colombiana.']];
   function guias() { return '<details class="caja"><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><b>De dónde salen estas recomendaciones</b></summary>' + GUIAS.map(function (g) { return '<p>' + link(g[1], g[0]) + ': ' + g[2] + '</p>'; }).join('') + '</details>'; }
   /* El mapa se abre solo si la persona lo toca, y solo lleva el nombre de la tienda. */
-  function mapas() { return '<p class="sub">Para que la compra quede a menos de una hora, mira la sede más cercana en el mapa: ' + ['Jumbo', 'Olímpica'].map(function (t) { return link('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(t + ' Bogotá'), t); }).join(', ') + '.</p>'; }
+  function mapas() { return '<p class="sub">Para que la compra quede a menos de una hora, mira la sede más cercana en el mapa: ' + activas().map(function (t) { return link(mapa(t), t); }).join(', ') + '.</p>'; }
   function cortes() {
-    var l = L.mejoresCortes(S.precios.ofertas); if (!l.length) return '';
+    var l = L.mejoresCortes(L.vigentes(S.precios.ofertas, hoy())); if (!l.length) return '';
     return '<div class="caja"><h2>El kilo más barato para asar</h2>' + l.map(function (x) { return '<div class="renglon">' + insignia(x.o.t) + '<span><b>' + h(x.corte) + '</b><br><small>' + link(x.o.u, x.o.t + ': ' + x.o.n) + (x.o.d ? '' : ', sin rebaja') + '</small></span><span class="der"><b class="precio">' + pesos(x.o.k) + '</b>' + (x.o.d ? '<span class="pct mini">-' + x.o.d + ' %</span>' : '') + '</span></div>'; }).join('') + mapas() + '</div>';
   }
   function textoCosto(c, x) { return c.total ? pesos(c.total) + (c.faltan ? ' o más' : '') : (x.costo ? 'aprox. ' + pesos(x.costo) : 'sin precio'); }
   function barra(p) { return '<div class="barra"><i style="width:' + Math.min(100, Math.round(p * 100)) + '%"></i></div>'; }
   function descuentos() { return L.unirDescuentos(S.descBase, S.descuentos); }
   function tarjetasHoy() {
-    var asado = L.mejoresCortes(S.precios.ofertas); asado = ['res', 'cerdo', 'pollo'].map(function (a) { return asado.filter(function (x) { return x.a === a; }).sort(function (x, y) { return x.o.k - y.o.k; })[0]; }).filter(Boolean);
+    var asado = L.mejoresCortes(L.vigentes(S.precios.ofertas, hoy())); asado = ['res', 'cerdo', 'pollo'].map(function (a) { return asado.filter(function (x) { return x.a === a; }).sort(function (x, y) { return x.o.k - y.o.k; })[0]; }).filter(Boolean);
     var l = descuentos(), a = L.descuentosDe(l, hoy(), hoy()).slice(0, 3), b = L.descuentosDe(l, L.sumar(hoy(), 1), hoy()).slice(0, 3);
     function f(t, x) { return '<div><h3>' + t + '</h3>' + (x.length ? x.map(function (d) { return '<div class="renglon">' + insignia(d.donde) + '<span><b>' + h(d.donde) + '</b><br>' + h(d.que) + (d.tarjeta ? '. Con ' + h(d.tarjeta) : '') + '. <span class="sub">' + mayus(L.estadoDescuento(d, hoy())) + '</span></span>' + (d.pct ? '<span class="pct">' + d.pct + ' %</span>' : '') + '</div>'; }).join('') : '<p class="sub">Sin descuento fijo conocido.</p>') + '</div>'; }
     return '<div class="caja pila"><h2>Dónde conviene comprar</h2><div class="dos una">' + f('Hoy', a) + f('Mañana', b) + '</div>' + (asado.length ? '<div><h3>Para asar, el kilo más barato</h3>' + asado.map(function (x) { return '<div class="renglon">' + insignia(x.o.t) + '<span><b>' + h(x.corte) + '</b><br><small>' + link(x.o.u, x.o.t + ': ' + x.o.n) + '</small></span><span class="der"><b class="precio">' + pesos(x.o.k) + '</b>' + (x.o.d ? '<span class="pct mini">-' + x.o.d + ' %</span>' : '') + '</span></div>'; }).join('') + '</div>' : '') + '<button class="bt2" data-a="ver-asar">Ver todas las carnes de asar</button></div>';
@@ -377,47 +422,54 @@
   function todasLasComidas() {
     var o = S.platos.slice().sort(function (a, b) { return (b.asar === true) - (a.asar === true) || (a.asar ? ORDEN.indexOf(a.prot) - ORDEN.indexOf(b.prot) : 0) || L.MOMENTOS.indexOf(a.momento) - L.MOMENTOS.indexOf(b.momento); }), antes = '';
     return cabeza('Todas las comidas', o.length + ' recetas para los tres, con ingredientes, tienda y precio', segSem()) + '<section class="banda">' + o.map(function (p) {
-      var g = p.asar ? 'Carnes de asar' : NOMBRE[p.momento], c = L.costoPlato(p, S.precios, hoy()), no = L.choques(p, S.perfil.familia)[0], t = g !== antes ? '<h2 style="margin-top:22px">' + g + '</h2>' : ''; antes = g;
-      return t + '<details class="comida"><summary><b>' + h(p.nombre) + '</b><b>' + textoCosto(c, p) + '</b></summary>' + (no ? '<p class="aviso">No usar: contiene ' + h(no.halla) + ', prohibido para ' + h(no.persona) + '.</p>' : '<button class="bt" data-a="poner-hoy" data-i="' + h(p.id) + '">Poner en el menú de ' + (dia() === hoy() ? 'hoy' : larga(dia())) + '</button>') +
-        '<div class="receta"><div class="pila"><h3>Ingredientes</h3>' + niveles(p.nivel) + puestos(c.filas) + despensa(p) + '</div><div class="pila"><h3>Preparación, ' + p.min + ' minutos</h3>' + (p.antes ? '<p><b>Empieza antes.</b> ' + h(p.antes) + '</p>' : '') + '<ol class="simple">' + L.listaPasos(p.pasos).map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ol>' + servir(p) + '</div></div></details>';
+      var g = p.asar ? 'Carnes de asar' : NOMBRE[p.momento], c = compra(p.ing, ''), k = { total: c.total, faltan: c.sin.length }, no = L.choques(p, S.perfil.familia)[0], t = g !== antes ? '<h2 style="margin-top:22px">' + g + '</h2>' : ''; antes = g;
+      return t + '<details class="comida"><summary><b>' + h(p.nombre) + '</b><b>' + textoCosto(k, p) + '</b></summary>' + (no ? '<p class="aviso">No usar: contiene ' + h(no.halla) + ', prohibido para ' + h(no.persona) + '.</p>' : '<button class="bt" data-a="poner-hoy" data-i="' + h(p.id) + '">Poner en el menú de ' + (dia() === hoy() ? 'hoy' : larga(dia())) + '</button>') +
+        '<div class="receta"><div class="pila"><h3>Ingredientes</h3>' + niveles(p.nivel) + veredicto(c) + puestos(c.filas) + despensa(p) + '</div><div class="pila"><h3>Preparación, ' + p.min + ' minutos</h3>' + (p.antes ? '<p><b>Empieza antes.</b> ' + h(p.antes) + '</p>' : '') + '<ol class="simple">' + L.listaPasos(p.pasos).map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ol>' + servir(p) + '</div></div></details>';
     }).join('') + '</section>';
   }
-  function segSem() { return seg('pest-sem', [['semana', 'Esta semana'], ['todas', 'Todas las comidas']], pestSem); }
+  function segSem() { return seg('pest-sem', [['semana', 'Esta semana'], ['todas', 'Todas las comidas'], ['gasto', 'Gasto']], pestSem); }
   V.semana = function () {
     if (pestSem === 'todas') return todasLasComidas();
-    var ini = L.lunes(dia()), m = menu(ini), costo = 0, faltan = 0, pre = S.perfil.presupuesto;
-    m.dias.forEach(function (d) { L.MOMENTOS.forEach(function (k) { if (d[k]) { var c = L.costoPlato(d[k], S.precios, hoy()); costo += c.total; faltan += c.faltan; } }); });
+    if (pestSem === 'gasto') return gastoVista();
+    var ini = L.lunes(dia()), m = menu(ini), costo = 0, faltan = 0, pre = S.perfil.presupuesto, lista = itemsMercado(m), c = compra(lista.map(function (x) { return [x.nombre, x.cant, x.unidad]; }), modoS);
+    function enEsas(p) { return p.ing.reduce(function (a, x) { var r = L.precioIng(x, S.precios, hoy(), c.tiendas) || L.precioIng(x, S.precios, hoy()); if (r) a.total += r.valor; else a.faltan++; return a; }, { total: 0, faltan: 0 }); }
+    m.dias.forEach(function (d) { L.MOMENTOS.forEach(function (k) { if (d[k]) { var y = enEsas(d[k]); costo += y.total; faltan += y.faltan; } }); });
     var fin = L.sumar(ini, 6), t = cabeza('Menú de la semana', 'Del ' + larga(ini) + ' al ' + larga(fin),
       segSem() + '<div class="fila entre"><button class="bt2" data-a="sem" data-v="-7">‹ Anterior</button><button class="bt2" data-a="sem" data-v="7">Siguiente ›</button></div><div><span class="cifra">' + pesos(costo) + '</span> <span class="sub">en ingredientes para los tres' + (pre ? ', de ' + pesos(pre) + ' de presupuesto' : '') + (faltan ? '. Hay ingredientes sin precio en línea' : '') + '</span></div>' + (pre ? barra(costo / pre) : '') + (pre && costo > pre ? '<p><b>Se pasa por ' + pesos(costo - pre) + '.</b> Cambia un plato caro: el pollo, el huevo y los granos cuestan menos.</p>' : '') +
       (muestra ? '<div class="fila"><button class="bt" data-a="armar"' + (tarea ? ' disabled' : '') + '>' + (tarea || 'Que el chef arme la semana') + '</button>' + (tarea ? '<button class="bt3" data-a="parar">Parar</button>' : '') + '</div>' : ''));
     var roj = L.contarRojas(m.dias);
     t += '<section class="banda"><p class="' + (roj > L.TOPE_ROJA ? 'aviso' : 'sub') + '">Carne roja esta semana, contando res y cerdo: ' + roj + (roj === 1 ? ' comida' : ' comidas') + '. Lo recomendado es máximo ' + L.TOPE_ROJA + '.' + (roj > L.TOPE_ROJA ? ' Cambia una por pollo, pescado o granos.' : '') + ' Toca un plato para ver su receta.</p><div class="dias-sem">' + m.dias.map(function (d) {
-      return '<div class="dia' + (d.fecha === hoy() ? ' es-hoy' : '') + '"><h2>' + mayus(larga(d.fecha)) + (d.fecha === hoy() ? ', hoy' : '') + '</h2>' + L.MOMENTOS.map(function (k) { return d[k] ? '<button data-a="plato" data-m="' + k + '" data-f="' + d.fecha + '">' + svg(ICONO_M[k]) + '<span><small>' + NOMBRE[k] + '</small>' + h(d[k].nombre) + '</span><b>' + textoCosto(L.costoPlato(d[k], S.precios, hoy()), d[k]) + '</b></button>' : ''; }).join('') + '</div>';
-    }).join('') + '</div></section><section class="banda pila"><h2>Lista de mercado por tienda</h2>' + (porComer(m).length < 7 ? '<p>Para las comidas de hoy al domingo.</p>' : '') + '<p id="falta" aria-live="polite"></p>' +
-      puestos(filasMercado(m), function (x, i) { return { id: 'c-' + i, dato: 'data-c="' + h(x.clave) + '"', si: m.compra[x.clave] }; }) + '<button class="bt2" data-a="copiar">Copiar la lista</button></section>';
+      return '<div class="dia' + (d.fecha === hoy() ? ' es-hoy' : '') + '"><h2>' + mayus(larga(d.fecha)) + (d.fecha === hoy() ? ', hoy' : '') + '</h2>' + L.MOMENTOS.map(function (k) { return d[k] ? '<button data-a="plato" data-m="' + k + '" data-f="' + d.fecha + '">' + svg(ICONO_M[k]) + '<span><small>' + NOMBRE[k] + '</small>' + h(d[k].nombre) + '</span><b>' + textoCosto(enEsas(d[k]), d[k]) + '</b></button>' : ''; }).join('') + '</div>';
+    }).join('') + '</div></section><section class="banda pila"><h2>Lista de mercado por tienda</h2>' + (porComer(m).length < 7 ? '<p>Para las comidas de hoy al domingo.</p>' : '') + modos(lista.map(function (x) { return [x.nombre, x.cant, x.unidad]; })).replace(/data-a="modo"/g, 'data-a="modo-s"').replace(/aria-pressed="\w+"/g, '') + veredicto(c) + '<p id="falta" aria-live="polite"></p>' +
+      (m.extra.length ? '<div class="caja"><b>Agregaste para ti</b>' + m.extra.map(function (x, i) { return '<div class="ing"><span>' + h(x[0]) + ', ' + h(L.cantidad({ cant: x[1], unidad: x[2] })) + '</span><button class="bt3" data-a="extra-no" data-i="' + i + '">Quitar</button></div>'; }).join('') + '</div>' : '') +
+      puestos(filasMercado(m, c), function (x, i) { return { id: 'c-' + i, dato: 'data-c="' + h(x.clave) + '"', si: m.compra[x.clave] }; }) + '<button class="bt2" data-a="copiar">Copiar la lista</button></section>';
     return t;
   };
   /* En la semana que corre solo cuenta de hoy en adelante: lo de los dias pasados ya no hay que comprarlo. */
   function porComer(m) { var l = m.dias.filter(function (d) { return d.fecha >= hoy(); }); return l.length ? l : m.dias; }
-  function filasMercado(m) {
-    var l = []; L.listaMercado({ dias: porComer(m) }).forEach(function (s) { s.items.forEach(function (x) { l.push({ nombre: x.nombre, cant: x.cant, unidad: x.unidad, clave: x.clave, sec: s.seccion, r: L.precioIng([x.nombre, x.cant, x.unidad], S.precios, hoy()) }); }); });
-    return l;
+  function itemsMercado(m) {
+    var l = [], d = porComer(m).concat(m.extra.length ? [{ almuerzo: { ing: m.extra } }] : []);
+    L.listaMercado({ dias: d }).forEach(function (s) { s.items.forEach(function (x) { l.push({ nombre: x.nombre, cant: x.cant, unidad: x.unidad, clave: x.clave, sec: s.seccion }); }); }); return l;
+  }
+  function filasMercado(m, c) {
+    var l = itemsMercado(m); c = c || compra(l.map(function (x) { return [x.nombre, x.cant, x.unidad]; }), modoS);
+    return l.map(function (x, i) { return Object.assign(x, { r: c.filas[i].r, menor: c.filas[i].menor }); });
   }
   V.ofertas = function () {
-    var t = cabeza('Ofertas', '', seg('pest', [['productos', 'Productos'], ['dias', 'Por día'], ['web', 'Buscar cerca']], pestOf));
+    var t = cabeza('Comprar', '', seg('pest', [['productos', 'Ofertas'], ['dias', 'Por día'], ['web', 'Buscar cerca']], pestOf));
     if (pestOf === 'productos') {
       var cats = ['Todas', 'Carnes de asar', 'Carnes y pollo', 'Pescado', 'Frutas y verduras', 'Lácteos y huevos', 'Despensa', 'Panadería', 'Congelados y listos', 'Bebidas', 'Pasabocas'];
-      t += '<section class="banda pila"><p>Toca una tienda para ver solo sus productos. Son precios publicados en línea el ' + (S.precios.fecha ? larga(S.precios.fecha) : 'día de la consulta') + ': abre el enlace antes de comprar.</p><div class="dos">' + L.resumenTiendas(S.precios.ofertas).map(function (x) {
-        return '<button class="puesto" data-a="tienda" data-v="' + h(x.t) + '" aria-pressed="' + (filtro.tienda === x.t) + '"' + pinta(x.t) + '><span class="toldo"></span><span class="letrero">' + insignia(x.t) + '<b>' + h(x.t) + '</b></span><span class="cuenta"><span class="cifra">hasta -' + x.max + ' %</span><span class="sub">' + x.n + ' productos con rebaja</span></span></button>';
-      }).join('') + '</div><label for="of-q">Buscar producto<input id="of-q" type="search" value="' + h(filtro.q) + '" placeholder="churrasco, arroz, papaya"></label>' + seg('cat', cats.map(function (c) { return [c, c]; }), filtro.cat) + (filtro.cat === 'Carnes de asar' ? seg('animal', [['todas', 'Todas'], ['res', 'Res'], ['pollo', 'Pollo'], ['cerdo', 'Cerdo']], filtro.a) + cortes() : '') +
-        '<label for="of-o">Ordenar<select id="of-o"><option value="pct">Mayor descuento</option><option value="kilo"' + (filtro.orden === 'kilo' ? ' selected' : '') + '>Menor precio por kilo</option><option value="precio"' + (filtro.orden === 'precio' ? ' selected' : '') + '>Menor precio</option></select></label><div id="of-l" class="pila">' + listaOfertas() + '</div></section>';
+      t += '<section class="banda pila">' + frutasHoy() + '<h2>Productos y rebajas</h2><p>Toca una tienda para ver solo lo suyo. Precios de Bogotá vistos en línea el ' + (S.precios.fecha ? larga(S.precios.fecha) : 'día de la consulta') + ': abre el enlace antes de comprar.</p><div class="tira">' + L.resumenTiendas(L.vigentes(S.precios.ofertas, hoy())).map(function (x) {
+        return '<button class="puesto" data-a="tienda" data-v="' + h(x.t) + '" aria-pressed="' + (filtro.tienda === x.t) + '"' + pinta(x.t) + '><span class="toldo"></span><span class="letrero">' + insignia(x.t) + '<b>' + h(x.t) + '</b></span><span class="cuenta"><span class="cifra">' + (x.max ? 'hasta -' + x.max + ' %' : x.m ? 'Por mayor' : 'Precio fijo') + '</span><span class="sub">' + (x.n ? x.n + ' con rebaja' : x.m ? 'para comparar' : 'casi sin rebajas') + '</span></span></button>';
+      }).join('') + '</div><label for="of-q">Buscar o comparar un producto<input id="of-q" type="search" value="' + h(filtro.q) + '" placeholder="churrasco, arroz, papaya"></label>' + seg('cat', cats.map(function (c) { return [c, c]; }), filtro.cat) + (filtro.cat === 'Carnes de asar' ? seg('animal', [['todas', 'Todas'], ['res', 'Res'], ['pollo', 'Pollo'], ['cerdo', 'Cerdo']], filtro.a) + cortes() : '') +
+        '<label for="of-o">Ordenar<select id="of-o"><option value="pct">Mayor descuento</option><option value="kilo"' + (filtro.orden === 'kilo' ? ' selected' : '') + '>Menor precio por kilo</option><option value="precio"' + (filtro.orden === 'precio' ? ' selected' : '') + '>Menor precio</option></select></label><div id="of-l" class="pila">' + listaOfertas() + '</div>' + sinLectura() + '</section>';
     } else if (pestOf === 'dias') {
       t += '<section class="banda pila"><p>Toca un día en cada tienda para ver qué rebaja hay. «Confirmado» tiene fuente con vigencia escrita, o lo confirmaste tú. Lo demás hay que verificarlo en la tienda.</p><button class="bt2" data-a="desc-nuevo">Agregar un descuento</button><div class="puestos ancho">' + L.semanaTiendas(descuentos(), hoy()).map(function (x) {
         var k = L.norm(x.donde), i = diaT[k] != null && x.dias[diaT[k]].l.length ? diaT[k] : x.dias.findIndex(function (y) { return y.l.length; }), s = x.dias[i];
         return puesto(x.donde, { pct: s.max ? s.max + ' %' : '', cuerpo: '<div class="dias7">' + x.dias.map(function (y, n) {
           var w = L.dia(y.f); return '<button data-a="dia7" data-d="' + h(k) + '" data-v="' + n + '" aria-pressed="' + (n === i) + '"' + (y.l.length ? '' : ' disabled') + ' aria-label="' + larga(y.f) + (y.l.length ? y.max ? ', ' + y.max + ' %' : ', hay venta' : ', sin descuento conocido') + '"><small>' + (n ? mayus(DIAS[w]).slice(0, 2) : 'Hoy') + '</small><b>' + (y.l.length ? y.max ? y.max + ' %' : 'Sí' : '') + '</b></button>';
         }).join('') + '</div><p class="secc"><b>' + (i === 0 ? 'Hoy, ' : i === 1 ? 'Mañana, ' : '') + (i < 2 ? larga(s.f) : mayus(larga(s.f))) + '</b></p>' + s.l.map(function (d) { return fichaDesc(d, s.l.length > 1); }).join('') + '<p class="pie">' + link(mapa(x.donde), 'Ver la sede más cercana') + '</p>' });
-      }).join('') + '</div><p class="sub">D1 y Ara no publican un día fijo que haya podido comprobar.</p></section>';
+      }).join('') + '</div><p class="sub">D1 no publica un día fijo de rebaja: maneja precio bajo todos los días.</p></section>';
     } else {
       var u = S.perfil.busqueda || {};
       t += '<section class="banda pila"><p>El chef busca en la web promociones vigentes en ' + h(S.perfil.zona || 'Bogotá') + '. Solo envía esa zona, nunca nombres ni datos de salud. Usa tu cupo de Claude.</p>' + (S.perfil.zona ? '' : '<button class="bt3" data-a="familia">Escribir mi barrio o localidad</button>') +
@@ -437,17 +489,19 @@
       '<span class="est ' + (e === 'confirmado' ? 'n1' : 'n2') + '">' + mayus(e) + '</span><small>' + link(d.url, d.fuente || (d.visto ? 'Fuente, vista el ' + larga(d.visto) : 'Agregado por ti')) + '</small><div class="fila">' + (e === 'confirmado' ? '' : '<button class="bt3" data-a="desc-si" data-i="' + h(d.id) + '">Sí funciona</button>') + '<button class="bt3" data-a="desc-no" data-i="' + h(d.id) + '">Quitar</button></div></div>';
   }
   function listaOfertas() {
-    var q = L.norm(filtro.q), asar = filtro.cat === 'Carnes de asar', l = S.precios.ofertas.filter(function (o) { return (filtro.cat === 'Todas' || o.cat === filtro.cat) && (asar || q || o.d > 0) && (!asar || filtro.a === 'todas' || o.a === filtro.a) && (filtro.tienda === 'Todas' || o.t === filtro.tienda) && (!q || q.split(' ').every(function (w) { return L.norm(o.n).indexOf(w) >= 0; })); });
-    l.sort(function (a, b) { return filtro.orden === 'precio' ? a.p - b.p : filtro.orden === 'kilo' ? (a.k || 1e9) - (b.k || 1e9) : (filtro.cat === 'Todas' && !q ? (b.cat === 'Carnes de asar') - (a.cat === 'Carnes de asar') : 0) || b.d - a.d; });
-    if (!l.length) return '<div class="caja">No hay ofertas con ese filtro' + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '.</div>';
-    return '<b>' + l.length + (l.length === 1 ? ' producto' : ' productos') + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '</b><div class="auto">' + l.slice(0, filtro.n).map(function (o) {
-      return '<a class="oferta" href="' + h(L.urlSegura(o.u)) + '" target="_blank" rel="noopener"><span class="fila entre"><span class="marca">' + insignia(o.t) + '<b>' + h(o.t) + '</b></span>' + (o.d ? '<span class="pct">-' + o.d + ' %</span>' : '<small>Sin rebaja</small>') + '</span><h3>' + h(o.n) + '</h3><span><span class="precio">' + pesos(o.p) + '</span>' + (o.d ? ' <s>' + pesos(o.l) + '</s>' : '') + '</span>' + (o.e ? '<small>Precio por kilo</small>' : o.k ? '<small>' + pesos(o.k) + ' por kilo</small>' : '') + (o.w != null ? '<small class="est n2">Rebaja de los ' + DIAS[o.w] + '</small>' : '') + (/marinad|\bmdo\b/i.test(o.n) ? '<small class="est n2">Marinado: suele traer sal</small>' : '') + '</a>';
+    var q = L.norm(filtro.q), asar = filtro.cat === 'Carnes de asar', l = L.vigentes(S.precios.ofertas, hoy()).filter(function (o) { return (filtro.cat === 'Todas' || o.cat === filtro.cat) && (asar || q || o.d > 0 || o.x || filtro.tienda === o.t) && (!asar || filtro.a === 'todas' || o.a === filtro.a) && (filtro.tienda === 'Todas' || o.t === filtro.tienda) && (!q || q.split(' ').every(function (w) { return L.norm(o.n).indexOf(w) >= 0; })); });
+    l.sort(function (a, b) { return filtro.orden === 'precio' ? a.p - b.p : filtro.orden === 'kilo' ? (a.k || 1e9) - (b.k || 1e9) : (filtro.cat === 'Todas' && !q ? (b.cat === 'Carnes de asar') - (a.cat === 'Carnes de asar') : 0) || (b.d || (b.x ? b.x[2] : 0)) - (a.d || (a.x ? a.x[2] : 0)); });
+    var cmp = q.length > 2 ? Object.keys(S.precios.ing).filter(function (k) { return L.norm(k).indexOf(q) >= 0; }).sort(function (a, b) { return L.norm(a).indexOf(q) - L.norm(b).indexOf(q) || a.length - b.length; }).slice(0, 3).map(comparador).join('') : '';
+    if (!l.length) return cmp || '<div class="caja">No hay ofertas con ese filtro' + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '.</div>';
+    return cmp + '<b>' + l.length + (l.length === 1 ? ' producto' : ' productos') + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '</b><div class="auto">' + l.slice(0, filtro.n).map(function (o) {
+      return '<a class="oferta" href="' + h(L.urlSegura(o.u)) + '" target="_blank" rel="noopener"><span class="fila entre"><span class="marca">' + insignia(o.t) + '<b>' + h(o.t) + '</b></span>' + (o.d ? '<span class="pct">-' + o.d + ' %</span>' : o.x ? '<span class="pct">-' + o.x[2] + ' %</span>' : '<small>' + (o.m ? 'Al por mayor' : 'Sin rebaja') + '</small>') + '</span><h3>' + h(o.n) + '</h3><span><span class="precio">' + pesos(o.p) + '</span>' + (o.d ? ' <s>' + pesos(o.l) + '</s>' : '') + '</span>' + (o.e ? '<small>Precio por kilo</small>' : o.k ? '<small>' + pesos(o.k) + ' por kilo</small>' : '') + (o.x ? '<small class="est n1">Llevando ' + o.x[0] + ' o más: ' + pesos(o.x[1]) + ' cada uno</small>' : '') + (o.h ? '<small class="est n2">Hasta el ' + larga(o.h) + '</small>' : '') + (o.w != null ? '<small class="est n2">Rebaja de los ' + DIAS[o.w] + '</small>' : '') + (/marinad|\bmdo\b/i.test(o.n) ? '<small class="est n2">Marinado: suele traer sal</small>' : '') + '</a>';
     }).join('') + '</div>' + (l.length > filtro.n ? '<button class="bt2" data-a="mas">Ver más</button>' : '');
   }
 
-  V.gasto = function () {
+  V.gasto = function () { vista = 'semana'; pestSem = 'gasto'; return gastoVista(); };
+  function gastoVista() {
     var g = L.resumenGasto(S.gastos, hoy(), S.perfil.presupuesto), l = L.lunes(hoy()), sem = L.semaforo(S.comidas, l, L.sumar(l, 6));
-    var t = cabeza('Gasto y diario', '', '<div class="dos"><div><span class="cifra">' + pesos(g.semana) + '</span><br><span class="sub">esta semana' + (g.presupuesto ? ', de ' + pesos(g.presupuesto) : '') + '</span></div><div><span class="cifra">' + pesos(g.mes) + '</span><br><span class="sub">este mes' + (g.presupuesto ? ', de ' + pesos(g.presupuestoMes) : '') + '</span></div></div>' + (g.presupuesto ? barra(g.parte) + '<p><b>' + (g.queda >= 0 ? 'Quedan ' + pesos(g.queda) + ' esta semana' : 'Te pasaste por ' + pesos(-g.queda)) + '</b></p>' : '') + '<div class="fila"><button class="bt" data-a="gasto">Anotar un gasto</button><button class="bt2" data-a="comida-libre">Anotar una comida</button></div>');
+    var t = cabeza('Gasto y diario', '', segSem() + '<div class="dos"><div><span class="cifra">' + pesos(g.semana) + '</span><br><span class="sub">esta semana' + (g.presupuesto ? ', de ' + pesos(g.presupuesto) : '') + '</span></div><div><span class="cifra">' + pesos(g.mes) + '</span><br><span class="sub">este mes' + (g.presupuesto ? ', de ' + pesos(g.presupuestoMes) : '') + '</span></div></div>' + (g.presupuesto ? barra(g.parte) + '<p><b>' + (g.queda >= 0 ? 'Quedan ' + pesos(g.queda) + ' esta semana' : 'Te pasaste por ' + pesos(-g.queda)) + '</b></p>' : '') + '<div class="fila"><button class="bt" data-a="gasto">Anotar un gasto</button><button class="bt2" data-a="comida-libre">Anotar una comida</button></div>');
     var hoyM = hoy().slice(0, 8) + '01', por = {};
     S.gastos.forEach(function (x) { if (x.fecha >= hoyM && x.fecha <= hoy()) por[x.tipo] = (por[x.tipo] || 0) + x.valor; });
     var claves = Object.keys(por).sort(function (a, b) { return por[b] - por[a]; });
@@ -456,13 +510,74 @@
     var fs = S.gastos.concat(S.comidas).map(function (x) { return x.fecha; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort().reverse().slice(0, 45);
     if (!fs.length) t += '<div class="caja pila"><h3>Tu diario empieza aquí</h3><p>Anota cada compra y cada comida. Con eso el chef compara contra tu presupuesto y aprende qué comen.</p></div>';
     fs.forEach(function (f) {
-      t += '<div class="dia"><h2>' + mayus(larga(f)) + '</h2>' + S.comidas.filter(function (c) { return c.fecha === f; }).sort(function (a, b) { return L.MOMENTOS.indexOf(a.momento) - L.MOMENTOS.indexOf(b.momento); }).map(function (c) {
+      t += '<div class="dia diario"><h2>' + mayus(larga(f)) + '</h2>' + S.comidas.filter(function (c) { return c.fecha === f; }).sort(function (a, b) { return L.MOMENTOS.indexOf(a.momento) - L.MOMENTOS.indexOf(b.momento); }).map(function (c) {
         return '<button data-a="ed-comida" data-i="' + h(c.id) + '"><span class="sub">' + NOMBRE[c.momento] + '</span><span>' + h(c.plato) + '<br><small>' + S.perfil.familia.map(function (p) { return c.quien && c.quien[p.id] ? h(p.nombre) + ': ' + c.quien[p.id] : ''; }).filter(Boolean).join(', ') + '</small></span></button>';
       }).join('') + S.gastos.filter(function (x) { return x.fecha === f; }).map(function (x) { return '<button data-a="ed-gasto" data-i="' + h(x.id) + '"><b>' + pesos(x.valor) + '</b><span>' + h(x.donde || x.tipo) + (x.nota ? '<br><small>' + h(x.nota) + '</small>' : '') + '</span></button>'; }).join('') + '</div>';
     });
     return t + '</section>';
-  };
+  }
 
+  /* ---------- apartado de la persona deportista ---------- */
+  function yo() { return S.perfil.familia.filter(function (p) { return p.tipo === 'deportista'; })[0]; }
+  function num(n) { return String(Math.round(n * 10) / 10).replace('.', ','); }
+  function delDia() { return L.recomendarHoy(S.base, S.precios, hoy(), yo(), saber()); }
+  function baja(t) { return t.charAt(0).toLowerCase() + t.slice(1); }
+  function cantDe(x) { return L.cantidad({ cant: x[1], unidad: x[2] }); }
+  function enTienda(r) { return '<div class="renglon">' + insignia(r.tienda) + '<span><b>' + h(r.tienda) + '</b><br><small>' + link(r.u, r.n) + ', ' + pesos(r.p) + (r.e ? ' ' + r.e : '') + (r.clase.length ? '. ' + esDe(r.clase) : '') + '</small></span><span class="der"><b class="precio">' + pesos(r.valor) + '</b>' + (r.d ? '<span class="pct mini">-' + r.d + ' %</span>' : '') + '</span></div>'; }
+  function boton(x, sec) { return '<button class="bt2" data-a="agregar" data-p="' + h(x[0]) + '" data-v="' + x[1] + '" data-m="' + h(x[2]) + '" data-l="' + h(sec || 'Frutas y verduras') + '">Agregar a la lista</button>'; }
+  function paraTi() {
+    var r = delDia(); if (!r.fruta && !r.snack) return '';
+    return '<div class="caja pila"><h2>Para ti, hoy</h2>' + (r.fruta ? '<p><b>Fruta:</b> ' + h(baja(r.fruta.ing[0])) + ' en ' + h(r.fruta.r.tienda) + ', ' + pesos(r.fruta.r.valor) + ' la porción' + (r.fruta.r.d ? ', con ' + r.fruta.r.d + ' % menos' : '') + '.</p>' : '') + (r.snack ? '<p><b>Snack:</b> ' + h(baja(r.snack.nombre)) + '.</p>' : '') + (r.nuevo ? '<p><b>Para probar:</b> ' + h(baja(r.nuevo.x.n)) + ' en ' + h(r.nuevo.r.tienda) + '.</p>' : '') + '<button class="bt2" data-a="ir" data-v="yo">Ver mi plan</button></div>';
+  }
+  function frutasHoy() {
+    var l = delDia().frutas; if (!l.length) return '';
+    return '<div class="caja"><h2>La fruta más barata hoy</h2>' + l.map(function (x) { return '<div class="renglon">' + insignia(x.r.tienda) + '<span><b>' + h(x.ing[0]) + '</b>, ' + h(cantDe(x.ing)) + '<br><small>' + link(x.r.u, x.r.tienda + ': ' + x.r.n) + '</small></span><span class="der"><b class="precio">' + pesos(x.r.valor) + '</b>' + (x.r.d ? '<span class="pct mini">-' + x.r.d + ' %</span>' : '') + '</span></div>'; }).join('') + '<p class="sub">Precio de una porción.</p></div>';
+  }
+  /* El mismo producto en todas las tiendas, por kilo o por unidad. */
+  function comparador(k) {
+    var kilo = S.precios.ing[k].some(function (r) { return r.g; }), l = L.comparar([k, kilo ? 1000 : 1, kilo ? 'g' : 'und'], S.precios, hoy()); if (!l.length) return '';
+    var max = l[l.length - 1].valor;
+    return '<div class="caja"><h3>' + h(k) + ': precio ' + (kilo ? 'por kilo o litro' : 'por unidad') + '</h3>' + l.map(function (r) { return '<div class="renglon">' + insignia(r.tienda) + '<span><b>' + h(r.tienda) + '</b>' + (r.m ? ', al por mayor' : '') + '<br><small>' + link(r.u, r.n) + (r.clase.length ? '. ' + esDe(r.clase) : '') + '</small><span class="barra" style="display:block;height:8px;margin-top:4px"><i style="width:' + Math.round(r.valor / max * 100) + '%"></i></span></span><b class="precio">' + pesos(r.valor) + '</b></div>'; }).join('') + '<button class="bt3" data-a="anotar" data-v="' + h(k) + '">Anotar otro precio que vi</button></div>';
+  }
+  function sinLectura() {
+    return '<div class="caja pila"><h3>Tiendas que no dejan leer sus precios</h3><p>Abre su página y, si ves un buen precio, anótalo aquí para compararlo.</p><div class="fila">' + [['Éxito', 'https://www.exito.com/'], ['Ara, folleto de la semana', 'https://aratiendas.com/folleto-app/'], ['Zapatoca', 'https://www.mercadozapatoca.com/'], ['PriceSmart', 'https://www.pricesmart.com/es-co']].map(function (x) { return link(x[1], x[0]); }).join('') + '</div><button class="bt2" data-a="anotar">Anotar un precio que vi</button></div>';
+  }
+  function grafica(l, meta) {
+    if (l.length < 2) return '';
+    var v = l.map(function (x) { return +x.kg; }).concat(meta), a = Math.min.apply(null, v) - 1, b = Math.max.apply(null, v) + 1, d0 = l[0].fecha, dt = Math.max(1, L.dias(d0, l[l.length - 1].fecha));
+    function X(f) { return 34 + L.dias(d0, f) / dt * 278; } function Y(k) { return 12 + (b - k) / (b - a) * 116; }
+    return '<svg class="grafica" viewBox="0 0 330 146" role="img" aria-label="Peso de ' + num(l[0].kg) + ' a ' + num(l[l.length - 1].kg) + ' kilos"><path d="M34 ' + Y(meta) + 'H322" stroke="var(--hoja)" stroke-width="2" stroke-dasharray="6 5"/><text x="4" y="' + (Y(meta) + 4) + '" font-size="12" fill="var(--hoja)">' + num(meta) + '</text><polyline points="' + l.map(function (x) { return X(x.fecha) + ',' + Y(x.kg); }).join(' ') + '" fill="none" stroke="var(--guayaba)" stroke-width="3"/>' + l.map(function (x) { return '<circle cx="' + X(x.fecha) + '" cy="' + Y(x.kg) + '" r="4" fill="var(--guayaba)"/>'; }).join('') + '<text x="4" y="' + (Y(l[0].kg) + 4) + '" font-size="12" fill="var(--ink2)">' + num(l[0].kg) + '</text></svg>';
+  }
+  function medidor(t, da, meta, u) { return '<div><div class="fila entre"><b>' + t + '</b><span>' + (da >= meta ? da + ' ' + u + ', te bastan ' + meta : da + ' de ' + meta + ' ' + u) + '</span></div>' + barra(da / meta) + '</div>'; }
+  var CONSEJO = {
+    descanso: 'Hoy descansas: plato normal, con proteína en las cuatro comidas.',
+    entreno: 'Hoy entrenas: arroz, papa o pan en dos comidas, banano una hora antes y proteína después.',
+    partido: 'Hoy juegas: come completo tres horas antes, con poca grasa, y deja el asado para después.'
+  };
+  V.yo = function () {
+    var y = yo(), d = menuDia(hoy()), m = L.metaDia(y, hoy(), L.MOMENTOS.map(function (k) { return d[k]; }), S.base.nutricion), u = L.ultimoPeso(y), r = delDia(), l = (y.pesos || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+    var meta = y.meta || 0, ini = l.length ? +l[0].kg : m ? m.kg : 0, van = meta && m ? Math.max(0, Math.min(1, (m.kg - ini) / Math.max(.1, meta - ini))) : 0;
+    var t = cabeza(meta ? (m && m.kg >= meta ? 'Llegaste a ' + num(meta) + ' kg' : 'Camino a ' + num(meta) + ' kg') : 'Mi plan', '', (m ? '<div class="kilos"><span class="cifra">' + (u ? num(m.kg) : y.rangoPeso ? y.rangoPeso[0] + ' a ' + y.rangoPeso[1] : num(m.kg)) + ' kg</span><span>' + (u ? mayus('el ') + larga(u.fecha) : 'Aproximado') + (meta > m.kg ? '. Faltan cerca de ' + num(meta - m.kg) : '') + '</span></div>' + (l.length > 1 && meta > ini ? barra(van) : '') : '<p>Escribe tu peso y estatura para calcular tu plan.</p>') +
+      '<form data-f="peso" class="pesar"><label for="yo-k">Peso hoy, kg<input id="yo-k" inputmode="decimal" placeholder="' + (m ? num(m.kg) : '') + '"></label><label for="yo-e">Estatura, cm<input id="yo-e" inputmode="decimal" value="' + (y.talla || '') + '" placeholder="' + (m && m.cm ? num(m.cm) : '') + '"></label><button class="bt">Guardar</button></form>' +
+      (m && m.meses ? '<p>A un ritmo sano, de ' + Math.round(m.semana[0] * 1000 / 10) * 10 + ' a ' + Math.round(m.semana[1] * 1000 / 10) * 10 + ' g por semana, son unos <b>' + (m.meses[0] === m.meses[1] ? m.meses[0] : m.meses[0] + ' a ' + m.meses[1]) + ' meses</b>. Más rápido suele ser grasa.</p>' : ''));
+    t += avisoNube() + '<section class="banda pila">' + (m && m.aprox ? '<p class="sub">Estas cuentas usan un peso o estatura aproximados. Mejoran cuando escribas los exactos.</p>' : '') + (l.length > 1 ? '<div class="caja"><h3>Tu peso</h3>' + grafica(l, meta || +l[l.length - 1].kg) + '<p class="sub">Pésate una vez por semana, en ayunas.</p></div>' : '');
+    if (m) {
+      var op = S.base.loncheras.filter(function (x) { return !L.choques({ nombre: x.nombre, ing: x.ing }, [y]).length; }).map(function (x) { var n = L.nutrientes(x.ing, S.base.nutricion); return { x: x, prot: n.prot, kcal: n.kcal, costo: compra(x.ing, '').total }; }), suma = L.completar(m.falta, op);
+      t += '<h2>Tu día</h2><p>' + CONSEJO[m.tipo] + '</p><div><b>Qué días entrenas</b><div class="semd" role="group" aria-label="Días de entrenamiento">' + [1, 2, 3, 4, 5, 6, 0].map(function (n) { return '<button data-a="entrena" data-v="' + n + '" aria-label="' + mayus(DIAS[n]) + (n ? '' : ', vóley') + '" aria-pressed="' + (!n || (y.entrena || []).indexOf(n) >= 0) + '"' + (n ? '' : ' disabled') + '>' + mayus(DIAS[n]).slice(0, 2) + '</button>'; }).join('') + '</div></div>' +
+        '<div class="caja pila"><h3>Lo que te da el menú de hoy</h3>' + medidor('Proteína', m.da.prot, m.prot, 'g') + medidor('Energía', m.da.kcal, m.kcal, 'kcal') + '<small>Estimado con tu parte de cada receta, sin contar aceite ni lo que agregues.</small>' + (suma.length ? '<h3>Para completar, agrega</h3>' + suma.map(function (o) { return '<div class="ing"><span><b>' + h(o.x.nombre) + '</b><br><small>' + Math.round(o.prot) + ' g de proteína, ' + Math.round(o.kcal / 10) * 10 + ' kcal</small></span><b>' + pesos(o.costo) + '</b></div>'; }).join('') : '<p><b>Con el menú de hoy alcanzas.</b></p>') + '</div>';
+    }
+    t += '<h2>Para comprar hoy</h2><div class="tresc">' +
+      (r.fruta ? '<div class="caja pila"><span class="momento">Fruta de hoy</span><h3>' + h(r.fruta.ing[0]) + ', ' + h(cantDe(r.fruta.ing)) + '</h3>' + enTienda(r.fruta.r) + boton(r.fruta.ing) + '</div>' : '') +
+      (r.snack ? '<div class="caja pila"><span class="momento">Snack de hoy</span><h3>' + h(r.snack.nombre) + '</h3><p>' + h(r.snack.cuando) + '.</p><button class="bt2" data-a="agregar" data-i="' + h(r.snack.id) + '">Agregar a la lista</button></div>' : '') +
+      (r.nuevo ? '<div class="caja pila"><span class="momento">Alimento nuevo</span><h3>' + h(r.nuevo.x.n) + '</h3><p>' + h(r.nuevo.x.porque) + ' ' + h(r.nuevo.x.como) + '</p>' + enTienda(r.nuevo.r) + boton([r.nuevo.x.n, r.nuevo.x.cant, r.nuevo.x.unidad], r.nuevo.x.sec) + '<div class="fila"><button class="ch" data-a="gusto-n" data-p="' + h(r.nuevo.x.n) + '" data-v="1">Me gustó</button><button class="ch" data-a="gusto-n" data-p="' + h(r.nuevo.x.n) + '" data-v="-1">No me gusta</button></div></div>' : '') + '</div>';
+    t += '<div><h2>Loncheras para llevar</h2><p>Todas son para una persona. Con pollo, huevo, atún, leche o yogur lleva una pila de gel frío: sin frío aguantan unas 2 horas.</p>' + S.base.loncheras.map(function (x) {
+      var n = L.nutrientes(x.ing, S.base.nutricion), c = compra(x.ing, ''), no = L.choques({ nombre: x.nombre, ing: x.ing }, [y])[0]; if (no) return '';
+      return '<details class="comida"><summary><b>' + h(x.nombre) + '</b><b>' + pesos(c.total) + '</b></summary><div class="pila"><p>' + h(x.cuando) + '. Cerca de ' + Math.round(n.prot) + ' g de proteína y ' + Math.round(n.kcal / 10) * 10 + ' kcal.' + (x.frio ? '' : ' No necesita nevera.') + '</p><ol class="simple">' + x.pasos.map(function (p) { return '<li>' + h(p) + '</li>'; }).join('') + '</ol>' + veredicto(c) + puestos(c.filas) + '<button class="bt2" data-a="agregar" data-i="' + h(x.id) + '">Agregar a la lista</button></div></details>';
+    }).join('') + '</div>';
+    var bo = S.precios.loncheras || []; if (bo.length) t += '<h2>Loncheras con rebaja, para cargar la comida</h2><div class="auto">' + bo.slice(0, 6).map(function (o) { return '<a class="oferta" href="' + h(L.urlSegura(o.u)) + '" target="_blank" rel="noopener"><span class="fila entre"><span class="marca">' + insignia(o.t) + '<b>' + h(o.t) + '</b></span>' + (o.d ? '<span class="pct">-' + o.d + ' %</span>' : '') + '</span><h3>' + h(o.n) + '</h3><span><span class="precio">' + pesos(o.p) + '</span>' + (o.d ? ' <s>' + pesos(o.l) + '</s>' : '') + '</span></a>'; }).join('') + '</div>';
+    if (y.metaTalla) t += '<div class="caja pila"><h2>Sobre medir ' + num(y.metaTalla / 100) + ' m</h2><p>La comida no puede prometerte eso. A los 20 años los huesos casi siempre ya terminaron de crecer; en pocos casos queda algún centímetro. Un médico lo confirma con una radiografía.</p><p>Lo que sí está en tus manos para el vóley: espalda y piernas fuertes, buena postura, dormir de 8 a 10 horas y comer suficiente. Con eso ganas salto, que en la red vale como estatura.</p></div>';
+    return t + partido(L.sumar(hoy(), (7 - L.dia(hoy())) % 7)) + '<p class="sub">Son cálculos generales. No reemplazan al médico ni al nutricionista. Consulta antes si tienes alguna condición de salud.</p>' + guias() + '</section>';
+  };
   V.chef = function () {
     var t = cabeza('Tu chef', chat.turnos.length ? '' : 'Dime qué tienes en la nevera, cuánto quieres gastar o qué se te antoja.');
     t += '<section class="banda pila">';
@@ -483,7 +598,7 @@
     if (x.rol === 'user') return '<div class="msj yo">' + h(x.texto) + '</div>';
     return '<div class="msj el">' + h(x.texto) + '</div>' + (x.alerta ? '<div class="aviso">' + h(x.alerta) + '</div>' : '') + (x.fichas || []).map(function (f, j) {
       var b = f.hecho ? '<span class="est n1">Guardado</span>' : '<button class="bt" data-a="ficha" data-i="' + i + '" data-j="' + j + '">';
-      if (f.clase === 'plato') return '<div class="caja pila"><span class="momento">' + NOMBRE[f.momento] + ', ' + larga(f.fecha) + '</span><h3>' + h(f.plato.nombre) + '</h3>' + niveles(f.plato.nivel) + puestos(L.costoPlato(f.plato, S.precios, hoy()).filas) + '<div class="fila">' + b + (f.hecho ? '<button class="bt3" data-a="plato" data-m="' + f.momento + '" data-f="' + f.fecha + '">Ver la receta</button>' : 'Poner en el menú</button>') + '</div></div>';
+      if (f.clase === 'plato') return '<div class="caja pila"><span class="momento">' + NOMBRE[f.momento] + ', ' + larga(f.fecha) + '</span><h3>' + h(f.plato.nombre) + '</h3>' + niveles(f.plato.nivel) + (function (c) { return veredicto(c) + puestos(c.filas); })(compra(f.plato.ing, '')) + '<div class="fila">' + b + (f.hecho ? '<button class="bt3" data-a="plato" data-m="' + f.momento + '" data-f="' + f.fecha + '">Ver la receta</button>' : 'Poner en el menú</button>') + '</div></div>';
       if (f.clase === 'gasto') return '<div class="caja pila"><h3>' + pesos(f.valor) + ' en ' + h(f.donde) + '</h3><div>' + b + (f.hecho ? '' : 'Anotar gasto</button>') + '</div></div>';
       return '<div class="caja pila"><h3>' + h((pers(f.persona) || {}).nombre) + (f.voto > 0 ? ': le gusta ' : ': no le gusta ') + h(f.plato) + '</h3><div>' + b + (f.hecho ? '' : 'Recordarlo</button>') + '</div></div>';
     }).join('') + (voz ? '<button class="bt3" data-a="leer" data-i="' + i + '">Escuchar</button>' : '');
@@ -533,12 +648,16 @@
     descuento: function () {
       return '<form data-f="descuento">' + titulo('Agregar un descuento') + campo('de-d', 'Almacén o restaurante', '', 'required maxlength="60"') + campo('de-q', 'Qué está en descuento', '', 'required maxlength="160"') + '<div class="dos">' + opcion('de-w', 'Día', L.dia(hoy()), DIAS.map(function (d, i) { return [i, mayus(d)]; })) + campo('de-p', 'Porcentaje', '', 'type="number" min="1" max="100"') + '</div>' + opcion('de-s', 'Sección', '', [['', 'Otra']].concat(L.SECCIONES.map(function (s) { return [s, s]; }))) + campo('de-t', 'Tarjeta necesaria, si la pide', '', 'maxlength="60"') + '<button class="bt">Guardar</button></form>';
     },
+    anotar: function (a) {
+      var l = Object.keys(S.precios.ing).sort(function (x, y) { return x.localeCompare(y, 'es'); });
+      return '<form data-f="anotar">' + titulo('Anotar un precio que vi') + '<p class="sub">Sirve para Éxito, tu carnicería o cualquier tienda. Entra en la comparación por 21 días.</p>' + opcion('an-i', 'Producto', a.v || '', l.map(function (x) { return [x, x]; })) + campo('an-t', 'Tienda', '', 'required maxlength="30" list="an-l" placeholder="Éxito"') + '<datalist id="an-l">' + ['Éxito', 'Carnicería del barrio', 'Zapatoca', 'PriceSmart', 'Oxxo'].concat(tiendas()).map(function (x) { return '<option value="' + h(x) + '">'; }).join('') + '</datalist>' + campo('an-p', 'Precio', '', 'required inputmode="decimal" placeholder="12.900"') + '<div class="dos">' + campo('an-c', 'Cuánto trae', '1', 'required inputmode="decimal"') + opcion('an-u', 'Medida', 'kilo', [['kilo', 'Kilos'], ['libra', 'Libras de 500 g'], ['g', 'Gramos o ml'], ['und', 'Unidades']]) + '</div><button class="bt">Guardar</button></form>';
+    },
     familia: function () {
       var P = S.perfil;
-      return '<form data-f="familia">' + titulo('Familia y cocina') + '<p class="sub">Queda en tu espacio privado. Lo que escribas en alergias no vuelve a aparecer en el menú.</p>' + campo('fa-z', 'Barrio o localidad (sin dirección)', P.zona, 'maxlength="60"') + campo('fa-v', 'Viaje máximo para comprar carne, en minutos', viaje(), 'type="number" min="10" max="180"') + campo('fa-b', 'Presupuesto semanal de comida', P.presupuesto ? pesos(P.presupuesto) : '', 'inputmode="decimal" placeholder="400.000"') + campo('fa-t', 'Tarjetas que tienen para descuentos', P.tarjetas, 'placeholder="Banco Popular, Olímpica" maxlength="160"') + campo('fa-h', 'Hora del partido del domingo', P.partidoHora, 'type="time"') +
+      return '<form data-f="familia">' + titulo('Familia y cocina') + '<p class="sub">Queda en tu espacio privado. Lo que escribas en alergias no vuelve a aparecer en el menú.</p>' + campo('fa-z', 'Barrio o localidad (sin dirección)', P.zona, 'maxlength="60"') + campo('fa-v', 'Viaje máximo para comprar carne, en minutos', viaje(), 'type="number" min="10" max="180"') + campo('fa-b', 'Presupuesto semanal de comida', P.presupuesto ? pesos(P.presupuesto) : '', 'inputmode="decimal" placeholder="400.000"') + campo('fa-t', 'Tarjetas que tienen para descuentos', P.tarjetas, 'placeholder="Banco Popular, Olímpica" maxlength="160"') + campo('fa-h', 'Hora del partido del domingo', P.partidoHora, 'type="time"') + campo('fa-m', 'Cuánto debe ahorrar ir a otra tienda para que valga la pena', pesos(P.viajeMin), 'inputmode="decimal"') + '<fieldset class="caja" style="border:0;margin:0"><legend class="momento">Tiendas donde puedes comprar</legend>' + tiendas().map(function (t, i) { return '<label class="tic si" for="fa-s-' + i + '"><input type="checkbox" id="fa-s-' + i + '"' + ((P.sinTiendas || []).indexOf(t) < 0 ? ' checked' : '') + '><span>' + h(t) + '</span></label>'; }).join('') + '</fieldset>' +
         P.familia.map(function (p) {
           var k = 'fa-' + p.id + '-', w = (p.pesos || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; })[0];
-          return '<fieldset class="caja pila" style="border:0;margin:0"><legend class="momento">' + h(p.nombre) + '</legend><div class="dos">' + campo(k + 'n', 'Nombre', p.nombre, 'required maxlength="30"') + campo(k + 'k', 'Peso en kg' + (w ? ' (último: ' + String(w.kg).replace('.', ',') + ')' : ''), '', 'type="number" step="0.1" min="25" max="250"') + '</div>' + campo(k + 'a', 'Alergias o prohibidos', p.alergias, 'placeholder="maní, mariscos" maxlength="300"') + campo(k + 'g', 'Le gusta', p.gusta, 'maxlength="300"') + campo(k + 'x', 'No le gusta', p.noGusta, 'maxlength="300"') + campo(k + 'c', 'Condiciones de salud', p.condiciones, 'maxlength="300"') + campo(k + 'm', 'Medicinas', p.medicinas, 'maxlength="300"') + (p.tipo === 'mayor' ? '<label class="tic" for="' + k + 't"><input type="checkbox" id="' + k + 't"' + (p.tragar ? ' checked' : '') + '><span>Se atora o le cuesta tragar</span></label>' : '') + '</fieldset>';
+          return '<fieldset class="caja pila" style="border:0;margin:0"><legend class="momento">' + h(p.nombre) + '</legend><div class="dos">' + campo(k + 'n', 'Nombre', p.nombre, 'required maxlength="30"') + campo(k + 'k', 'Peso en kg' + (w ? ' (último: ' + String(w.kg).replace('.', ',') + ')' : ''), '', 'type="number" step="0.1" min="25" max="250"') + '</div>' + (p.tipo === 'deportista' ? '<div class="dos">' + campo(k + 'e', 'Estatura en cm', p.talla || '', 'type="number" min="120" max="220"') + campo(k + 'q', 'Peso meta en kg', p.meta || '', 'type="number" min="40" max="150"') + '</div>' : '') + campo(k + 'a', 'Alergias o prohibidos', p.alergias, 'placeholder="maní, mariscos" maxlength="300"') + campo(k + 'g', 'Le gusta', p.gusta, 'maxlength="300"') + campo(k + 'x', 'No le gusta', p.noGusta, 'maxlength="300"') + campo(k + 'c', 'Condiciones de salud', p.condiciones, 'maxlength="300"') + campo(k + 'm', 'Medicinas', p.medicinas, 'maxlength="300"') + (p.tipo === 'mayor' ? '<label class="tic" for="' + k + 't"><input type="checkbox" id="' + k + 't"' + (p.tragar ? ' checked' : '') + '><span>Se atora o le cuesta tragar</span></label>' : '') + '</fieldset>';
         }).join('') + '<button class="bt">Guardar</button></form>';
     }
   };
@@ -563,12 +682,25 @@
       poner('descuentos', { id: 'm-' + id(), tipo: 'super', donde: val('de-d'), que: val('de-q'), dias: [+val('de-w')], pct: Math.min(100, +val('de-p') || 0), tarjeta: val('de-t'), secciones: val('de-s') ? [val('de-s')] : [], confirmado: hoy(), fuente: 'Agregado por ti' });
       cerrar(); pintar(); toast('Descuento guardado.');
     },
+    anotar: function () {
+      var n = L.leerPesos(val('an-p')), c = Number(val('an-c').replace(',', '.')), u = val('an-u'), t = val('an-t').slice(0, 30); if (!n) return toast('No entendí el precio. Escribe por ejemplo 12.900.');
+      if (!(c > 0)) return toast('Escribe cuánto trae, por ejemplo 1.');
+      var i = val('an-i'); poner('vistos', { id: L.norm(i + ' ' + t).replace(/ /g, '-').slice(0, 90), ing: i, tienda: t, precio: n, cant: u === 'kilo' ? c * 1000 : u === 'libra' ? c * 500 : c, unidad: u === 'und' ? 'und' : 'g', fecha: hoy() });
+      mezclar(); cerrar(); pintar(); toast('Precio anotado. Ya entra en la comparación.');
+    },
+    peso: function () {
+      var y = yo(), kg = Number(val('yo-k').replace(',', '.')), cm = Number(val('yo-e').replace(',', '.')); if (cm > 0 && cm < 3) cm *= 100;
+      if (val('yo-k') && !(kg >= 35 && kg <= 200)) return toast('Revisa el peso, en kilos.'); if (val('yo-e') && !(cm >= 120 && cm <= 220)) return toast('Revisa la estatura, en centímetros.');
+      if (kg) y.pesos = (y.pesos || []).filter(function (x) { return x.fecha !== hoy(); }).concat({ fecha: hoy(), kg: kg }).slice(-60); if (cm) y.talla = Math.round(cm);
+      guardarPerfil(); pintar(); toast('Guardado.');
+    },
     familia: function () {
       var P = S.perfil, b = val('fa-b'), n = L.leerPesos(b); if (b && !n) return toast('No entendí el presupuesto. Escribe por ejemplo 400.000.');
-      P.zona = val('fa-z'); P.viaje = Math.min(180, Math.max(10, Math.round(+val('fa-v')) || 60)); P.presupuesto = n; P.tarjetas = val('fa-t'); P.partidoHora = val('fa-h');
+      P.zona = val('fa-z'); P.viaje = Math.min(180, Math.max(10, Math.round(+val('fa-v')) || 60)); P.presupuesto = n; P.tarjetas = val('fa-t'); P.partidoHora = val('fa-h'); P.viajeMin = L.leerPesos(val('fa-m')); P.sinTiendas = tiendas().filter(function (t, i) { return !$('fa-s-' + i).checked; });
       P.familia.forEach(function (p) {
         var k = 'fa-' + p.id + '-', kg = +val(k + 'k');
         p.nombre = val(k + 'n') || p.nombre; p.alergias = val(k + 'a'); p.gusta = val(k + 'g'); p.noGusta = val(k + 'x'); p.condiciones = val(k + 'c'); p.medicinas = val(k + 'm');
+        if (p.tipo === 'deportista') { var cm = +val(k + 'e'), mt = +val(k + 'q'); if (cm >= 120 && cm <= 220) p.talla = Math.round(cm); if (mt >= 40 && mt <= 150) p.meta = mt; }
         if ($(k + 't')) p.tragar = $(k + 't').checked;
         if (kg >= 25 && kg <= 250) p.pesos = (p.pesos || []).filter(function (x) { return x.fecha !== hoy(); }).concat({ fecha: hoy(), kg: kg }).slice(-60);
       });
@@ -581,7 +713,7 @@
     var s = saber(), P = S.perfil, r = L.resumenGasto(S.gastos, hoy(), P.presupuesto);
     return 'Eres el chef de una familia en Bogotá. Escribe en español de Colombia, claro, corto y sin emojis.\nPERSONAS:\n' + P.familia.map(function (p) {
       var w = (p.pesos || []).slice(-1)[0], base = { mayor: 'más de 90 años: proteína en cada comida, textura blanda, porciones pequeñas y seguidas, líquidos; NO restringir tanto que baje de peso; nada con riesgo de atorarse', deportista: '20 años, quiere subir masa muscular y rendir en vóley los domingos; le encanta la carne de asar en cortes sin grasa visible: churrasco, punta de anca, baby beef, y también pollo y cerdo asados; suficiente energía, cerca de 1,6 g de proteína por kg al día y carbohidrato alrededor del entrenamiento; no recortarle energía', adulto: '60 años: poca sal, poca grasa saturada, mucha verdura y fibra, porción moderada' }[p.tipo];
-      return '- ' + p.tipo + ' (' + p.nombre + '), ' + base + '.' + (w ? ' Pesa ' + w.kg + ' kg.' : '') + (p.alergias ? ' ALERGIAS O PROHIBIDO, JAMÁS USAR: ' + p.alergias + '.' : '') + (p.condiciones ? ' Condiciones: ' + p.condiciones + '.' : '') + (p.medicinas ? ' Medicinas: ' + p.medicinas + '.' : '') + (p.tragar ? ' Le cuesta tragar.' : '') + (p.gusta ? ' Le gusta: ' + p.gusta + '.' : '') + (p.noGusta ? ' No le gusta: ' + p.noGusta + '.' : '');
+      return '- ' + p.tipo + ' (' + p.nombre + '), ' + base + '.' + (w ? ' Pesa ' + w.kg + ' kg.' : '') + (p.alergias ? ' ALERGIAS O PROHIBIDO, JAMÁS USAR: ' + p.alergias + '.' : '') + (p.condiciones ? ' Condiciones: ' + p.condiciones + '.' : '') + (p.medicinas ? ' Medicinas: ' + p.medicinas + '.' : '') + (p.tragar ? ' Le cuesta tragar.' : '') + (p.gusta ? ' Le gusta: ' + p.gusta + '.' : '') + (p.noGusta ? ' NO LE GUSTA, no lo uses: ' + p.noGusta + (L.esSopa({ nombre: L.partes(p.noGusta).filter(function (x) { return L.esSopa({ nombre: x }); })[0] }) ? ' (sopas: máximo una por semana)' : '') + '.' : '') + (p.meta ? ' Meta: ' + p.meta + ' kg, subiendo despacio.' : '');
     }).join('\n') + '\nREGLAS: un mismo plato base para los tres con ajuste para cada uno. Bajo en grasa, sal y azúcar añadida: sin fritos, cubos de caldo, embutidos ni gaseosa. Carne roja (res y cerdo sumados) máximo 3 porciones por semana; si quieren más asado, que sea de pollo sin piel. Los demás días pescado, huevo y granos. Platos con carne: máximo una hora de preparación. Pasos de 3 a 6, cortos, con cantidades y minutos; carne, pollo, cerdo, pescado y huevo bien cocidos para la persona mayor. En casa van los básicos que se usan, como ajo o comino. Económico. Nunca des dosis ni cambies medicinas; con diabetes, riñón, anticoagulante o dificultad para tragar, remite al médico. Nunca inventes precios, descuentos ni cifras nutricionales exactas.' +
       '\nLE GUSTÓ: ' + (s.si.map(function (x) { return x.plato; }).slice(-15).join('; ') || 'sin datos') + '\nRECHAZADO: ' + (s.no.map(function (x) { return x.plato; }).slice(-15).join('; ') || 'sin datos') +
       '\nCOMIDO HACE POCO: ' + (Object.keys(s.recientes).filter(function (k) { return s.recientes[k] < 7; }).slice(0, 20).join('; ') || 'sin datos') +
@@ -589,7 +721,7 @@
   }
   var FORMA = '{"nombre":"","ing":[["Ingrediente",cantidad_numero,"g|ml|und","' + L.SECCIONES.join('|') + '"]],"nivel":[grasa,sal,azucar],"prot":"res|pollo|pescado|cerdo|huevo|grano|lacteo","min":30,"aj":{"mayor":"","deportista":"","adulto":""},"pasos":["paso con cantidades y minutos"],"casa":["ajo"]}';
   function preciosTexto() {
-    return Object.keys(S.precios.ing).map(function (k) { var u = S.precios.ing[k], x = u && u[0]; return x ? k + ': ' + x.n + ' ' + pesos(x.p) + (x.e ? ' ' + x.e : '') + ' en ' + x.t + (x.d ? ' (-' + x.d + '%)' : '') : ''; }).filter(Boolean).join('; ');
+    return Object.keys(S.precios.ing).map(function (k) { var x = (S.precios.ing[k] || []).filter(function (r) { return !r.m; })[0]; return x ? k + ': ' + x.n + ' ' + pesos(x.p) + (x.e ? ' ' + x.e : '') + ' en ' + x.t + (x.d ? ' (-' + x.d + '%)' : '') : ''; }).filter(Boolean).join('; ');
   }
   function errorIA(e) {
     var c = e && e.code; if (c === 'cancelled' || c === 'aborted' || (e && e.name === 'AbortError')) return 'Detenido.';
@@ -609,7 +741,7 @@
     }
     parte(0, 4, 'Armando lunes a jueves…').then(function () { return parte(4, 3, 'Armando viernes a domingo…'); }).then(function () {
       if (!utiles) { toast('La respuesta llegó incompleta. Tu menú sigue igual.'); return; }
-      var antes = S.menus.filter(function (x) { return x.inicio === ini; })[0], m = L.menuBase(S.platos, ini, S.perfil.familia, saber(), dias); m.origen = 'chef'; m.compra = {};
+      var antes = S.menus.filter(function (x) { return x.inicio === ini; })[0], m = L.menuBase(S.platos, ini, S.perfil.familia, saber(), dias); m.origen = 'chef'; m.compra = {}; m.extra = antes && antes.extra || [];
       poner('menus', m); toast('Semana lista.' + (rech ? ' Cambié ' + rech + ' platos que no pasaron la revisión.' : ''), antes ? 'Deshacer' : '', function () { poner('menus', antes); pintar(); });
     }).catch(function (e) { toast(errorIA(e) + ' Tu menú sigue igual.'); }).then(function () { tarea = ''; tareaCtl = null; pintar(); });
   }
@@ -643,7 +775,7 @@
         var p = L.limpiarPlato(x.plato); if (!p) throw new Error('Plato incompleto: usa la forma exacta.');
         var c = L.choques(p, S.perfil.familia); if (c.length) throw new Error('Prohibido: contiene ' + c[0].halla + ' y alguien tiene restricción de ' + c[0].alergia + '. Propón otro.');
         fichas.push({ clase: 'plato', plato: p, fecha: L.esFecha(x.fecha) ? x.fecha : hoy(), momento: L.MOMENTOS.indexOf(x.momento) >= 0 ? x.momento : 'almuerzo' });
-        var k = L.costoPlato(p, S.precios, hoy()); return { ficha: 'mostrada', costo_en_linea: k.total, ingredientes_sin_precio: k.faltan };
+        var k = compra(p.ing, ''); return { ficha: 'mostrada', costo_en_linea: Math.round(k.total), tiendas: k.tiendas, por_que: k.porque, ingredientes_sin_precio: k.sin };
       } },
       { name: 'proponer_gasto', description: 'Ficha para anotar un gasto que la persona contó.', inputSchema: { type: 'object', properties: { valor: { type: 'number' }, donde: texto }, required: ['valor', 'donde'] }, execute: function (x) { var v = Math.round(Number(x.valor)); if (!(v > 0)) throw new Error('Valor inválido'); fichas.push({ clase: 'gasto', valor: v, donde: String(x.donde).slice(0, 60) }); return { ficha: 'mostrada' }; } },
       { name: 'recordar_gusto', description: 'Ficha para recordar que a alguien le gusta o no un plato o ingrediente.', inputSchema: { type: 'object', properties: { persona: { type: 'string', enum: S.perfil.familia.map(function (p) { return p.id; }) }, plato: texto, gusta: { type: 'boolean' } }, required: ['persona', 'plato', 'gusta'] }, execute: function (x) { if (!pers(x.persona)) throw new Error('Persona desconocida'); fichas.push({ clase: 'gusto', persona: x.persona, plato: String(x.plato).slice(0, 90), voto: x.gusta ? 1 : -1 }); return { ficha: 'mostrada' }; } }
@@ -658,7 +790,12 @@
 
   /* ---------- acciones ---------- */
   var A = {
-    ir: function (d) { ir(d.v); }, familia: function () { abrir('familia'); }, cerrar: cerrar, reconectar: function () { conectar(); pintar(); },
+    ir: function (d) { if (d.v === 'semana' && pestSem === 'gasto') pestSem = 'semana'; ir(d.v); },
+    anotar: function (d) { abrir('anotar', { v: d.v || '' }); }, 'modo-s': function (d) { modoS = d.v; pintar(); },
+    entrena: function (d) { var y = yo(), l = y.entrena || [], n = +d.v; y.entrena = l.indexOf(n) >= 0 ? l.filter(function (x) { return x !== n; }) : l.concat(n); guardarPerfil(); pintar(); },
+    'gusto-n': function (d) { var n = d.p; votar(n, yo().id, +d.v); pintar(); toast(+d.v > 0 ? 'Anotado: te gustó. Mañana sale otro.' : 'Listo, no vuelve a salir.'); },
+    agregar: function (d) { var l = d.i ? S.base.loncheras.filter(function (x) { return x.id === d.i; })[0].ing : [[d.p, +d.v, d.m, d.l]], s = menu(L.lunes(hoy())); s.extra = s.extra.concat(l); poner('menus', s); toast('Agregado a tu lista de mercado.', 'Ver lista', function () { pestSem = 'semana'; fechaVer = null; ir('semana'); $('falta').scrollIntoView({ block: 'center' }); }); },
+    'extra-no': function (d) { var s = menu(L.lunes(dia())); s.extra = s.extra.filter(function (x, i) { return i !== +d.i; }); poner('menus', s); pintar(); }, familia: function () { abrir('familia'); }, cerrar: cerrar, reconectar: function () { conectar(); pintar(); },
     dia: function (d) { fechaVer = L.sumar(dia(), +d.v); if (fechaVer === hoy()) fechaVer = null; pintar(); }, sem: function (d) { fechaVer = L.sumar(dia(), +d.v); pintar(); },
     quien: function (d) { quien = +d.v; pintar(); }, plato: function (d) { fechaVer = d.f === hoy() ? null : d.f; mom = d.m; parteSel = ''; ir('hoy'); },
     mom: function (d) { mom = d.v; parteSel = ''; pintar(); }, modo: function (d) { modoT = d.v; pintar(); }, tienda: function (d) { filtro.tienda = filtro.tienda === d.v ? 'Todas' : d.v; filtro.n = 40; pintar(); }, dia7: function (d) { diaT[d.d] = +d.v; pintar(); },
@@ -726,12 +863,12 @@
   function empezar(previo) {
     previo = previo || {};
     Promise.all(['base.json', 'precios.json'].map(function (x) { return fetch(x).then(function (r) { if (!r.ok) throw new Error(x); return r.json(); }); })).then(function (r) {
-      S.platos = r[0].platos; S.descBase = r[0].descuentos; S.precios = r[1];
-      S.platos.forEach(function (p) { var c = L.costoPlato(p, S.precios, hoy()); if (c.total && c.faltan < 3) p.costo = Math.round(c.total); });
+      S.platos = r[0].platos; S.base = r[0]; S.descBase = r[0].descuentos; S.leidos = r[1]; mezclar();
+      S.platos.forEach(function (p) { var c = compra(p.ing, ''); if (c.total && c.sin.length < 3) p.costo = Math.round(c.total); });
       vista = V[location.hash.slice(1)] ? location.hash.slice(1) : V[previo.vista] ? previo.vista : 'hoy';
       if (previo.borrador) chat.borrador = previo.borrador;
       if (L.MOMENTOS.indexOf(previo.mom) >= 0) mom = previo.mom; if (L.esFecha(previo.fechaVer)) fechaVer = previo.fechaVer; if (previo.relojes) relojes = previo.relojes;
-      if (L.resumenTiendas(S.precios.ofertas).some(function (x) { return x.t === previo.modoT; })) modoT = previo.modoT;
+      if (tiendas().concat('Plazas').indexOf(previo.modoT) >= 0) modoT = previo.modoT;
       if (Array.isArray(previo.turnos)) chat.turnos = previo.turnos;
       pintar(); capacidades(); conectar();
       if (previo.abierto && D[previo.abierto.tipo]) { var n = 0, t = setInterval(function () { if (nube.estado !== 'cargando' || n++ > 40) { clearInterval(t); abrir(previo.abierto.tipo, previo.abierto.arg, previo.valores); } }, 300); }

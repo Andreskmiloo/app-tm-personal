@@ -139,21 +139,27 @@
     }
     return p.asar ? (c.gusta ? 3 : 0) + (c.domingo ? 6 + (c.gusta && p.prot === 'res' ? 3 : 0) : 0) : 0;
   }
+  /* Sopas, cremas y caldos: a quien no le gustan casi, le tocan maximo TOPE_SOPA por semana. */
+  var TOPE_SOPA = 1;
+  function esSopa(p) { return /^(sopas?|cremas?|caldos?|changua|ajiaco|consome|sancocho|mazamorra|cuchuco)\b/.test(norm(p && p.nombre)); }
+  function pocasSopas(familia) { return (familia || []).some(function (p) { return partes(p.noGusta).some(function (x) { return esSopa({ nombre: x }); }); }); }
   function esRoja(p) { return !!(p && ROJA[p.prot]); }
   /* Numero estable entre 0 y 1: hace que cada semana salga distinta, pero que la misma semana no cambie al recargar. */
   function azar(t) { var n = 7; for (var i = 0; i < t.length; i++) n = (n * 31 + t.charCodeAt(i)) % 100003; return n / 100003; }
+  /* Sorteo del dia: cambia por completo de una fecha a la siguiente. */
+  function dado(t) { var h = 2166136261; for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); h ^= h >>> 13; h = Math.imul(h, 1540483477); h ^= h >>> 15; return (h >>> 0) / 4294967296; }
   function puntaje(plato, familia, saber, usados, protAntes) {
     var k = norm(plato.nombre), t = 0;
     if (saber.platos[k]) t += 3 * saber.platos[k].total;
     if (saber.recientes[k] != null && saber.recientes[k] < 10) t -= (10 - saber.recientes[k]) * .4;
     t -= 6 * (usados[k] || 0);
-    if (plato.prot && protAntes && protAntes.indexOf(plato.prot) >= 0) t -= 2.5;
+    if (plato.prot && protAntes && protAntes.indexOf(plato.prot) >= 0) t -= 5;
     t -= (plato.nivel[0] + plato.nivel[1] + plato.nivel[2] - 3) * .8;
     t -= plato.costo / 9000;
     var todo = norm(plato.nombre + ' ' + plato.ing.map(function (x) { return x[0]; }).join(' '));
     (familia || []).forEach(function (p) {
-      partes(p.noGusta).forEach(function (x) { if (contiene(todo, singular(norm(x)))) t -= 5; });
-      partes(p.gusta).forEach(function (x) { if (contiene(todo, singular(norm(x)))) t += 1.5; });
+      partes(p.noGusta).forEach(function (x) { if (esSopa({ nombre: x })) t -= esSopa(plato) ? 6 : 0; else if (contiene(todo, singular(norm(x)))) t -= 40; });      // lo que no le gusta solo sale si no queda nada mas
+      t += Math.min(3, 1.5 * partes(p.gusta).filter(function (x) { return contiene(todo, singular(norm(x))); }).length);
     });
     return t;
   }
@@ -167,17 +173,18 @@
     return mejor ? limpiarPlato(mejor) : null;
   }
   function menuBase(base, inicio, familia, saber, propuesto) {
-    var usados = {}, protAntes = [], salida = [], rojas = contarRojas(propuesto), gusta = gustaAsado(familia);
+    var usados = {}, protAntes = [], salida = [], rojas = contarRojas(propuesto), gusta = gustaAsado(familia), pocas = pocasSopas(familia);
+    var sopas = pocas ? (propuesto || []).reduce(function (s, d) { return s + MOMENTOS.filter(function (m) { return d && esSopa(d[m]); }).length; }, 0) : -99;
     var guarda = propuesto && propuesto[6] && propuesto[6].almuerzo ? 0 : 1;                        // un cupo queda para el asado del domingo
     function asado(i, m, antes) {
       var domingo = i === 6 && m === 'almuerzo', c = { rojas: rojas, tope: TOPE_ROJA - (domingo ? 0 : guarda), domingo: domingo, vispera: i === 5 && guarda, antes: antes, gusta: gusta };
-      return function (p) { return ajusteAsado(p, c) + 1.2 * azar(inicio + p.nombre); };
+      return function (p) { return ajusteAsado(p, c) + 1.2 * azar(inicio + p.nombre) - (sopas >= TOPE_SOPA && esSopa(p) ? 40 : 0); };
     }
     for (var i = 0; i < 7; i++) {
       var d = { fecha: sumar(inicio, i) }, hoyProt = [];
       MOMENTOS.forEach(function (m) {
         var p = propuesto && propuesto[i] && propuesto[i][m], antes = m === 'desayuno' || m === 'onces' ? [] : protAntes.concat(hoyProt);
-        if (!p) { p = escoger(base, m, familia, saber, usados, antes, [], asado(i, m, antes)); if (p && ROJA[p.prot]) rojas++; }
+        if (!p) { p = escoger(base, m, familia, saber, usados, antes, [], asado(i, m, antes)); if (p && ROJA[p.prot]) rojas++; if (esSopa(p)) sopas++; }
         d[m] = p || null;
         if (p) { usados[norm(p.nombre)] = (usados[norm(p.nombre)] || 0) + 1; if (m === 'almuerzo' || m === 'comida') hoyProt.push(p.prot); }
       });
@@ -254,25 +261,97 @@
     var n = singular(norm(nombre));
     var k = Object.keys(t).filter(function (x) { return singular(norm(x)) === n; })[0]; return k ? t[k] : [];
   }
-  /* Rebaja de un solo dia de la semana (w): los demas dias vale el precio normal. */
-  function alDia(r, hoy) { return r.w != null && hoy && dia(hoy) !== r.w && r.p ? { f: r.l / r.p, p: r.l, d: 0 } : { f: 1, p: r.p, d: r.d }; }
-  /* solo: nombre de una tienda para mirar unicamente ahi. */
-  function precioIng(x, precios, hoy, solo) {
-    var u = norm(x[2]), l = buscarPrecio(x[0], precios).filter(function (r) { return !solo || r.t === solo; }).map(function (r) {
-      var a = alDia(r, hoy), por = u === 'g' || u === 'ml' ? r.g : r.und;
-      return por && x[1] > 0 ? { valor: por * a.f * x[1], tienda: r.t, n: r.n, u: r.u, p: a.p, d: a.d, ahorro: a.d && r.p ? por * x[1] * (r.l / r.p - 1) : 0, e: r.e || '' } : null;
+  /* Rebaja de un solo dia de la semana (w) o con fecha de vencimiento (h): fuera de eso vale el precio normal, si se conoce. */
+  function alDia(r, hoy) {
+    if (r.h && hoy && hoy > r.h) return r.l > r.p ? { f: r.l / r.p, p: r.l, d: 0 } : null;
+    return r.w != null && hoy && dia(hoy) !== r.w && r.p ? { f: r.l / r.p, p: r.l, d: 0 } : { f: 1, p: r.p, d: r.d };
+  }
+  /* Lo que hace distinto a un producto del mismo nombre. */
+  function clase(n) { n = norm(n); return [['ternera', /vitelo|ternera/], ['congelado', /congelad|\bcong\b/], ['importado', /importad|\bimp\b/], ['marinado', /marinad|\bmdo\b/]].filter(function (c) { return c[1].test(n); }).map(function (c) { return c[0]; }); }
+  /* El mismo ingrediente en cada tienda, del mas barato al mas caro. Las plazas (m) van marcadas: es precio al por mayor. */
+  function comparar(x, precios, hoy) {
+    var u = norm(x[2]);
+    return buscarPrecio(x[0], precios).map(function (r) {
+      var a = alDia(r, hoy), por = u === 'g' || u === 'ml' ? r.g : r.und; if (!a || !por || !(x[1] > 0)) return null;
+      var paquete = r.e ? 0 : r.p / por, valor = por * a.f * x[1];            // cuanto trae el paquete, en la unidad de la receta
+      return { valor: valor, caja: paquete ? Math.ceil(x[1] / paquete - 1e-6) * a.p : valor, tienda: r.t, n: r.n, u: r.u, p: a.p, d: a.d, ahorro: a.d ? valor * (r.l / r.p - 1) : 0, e: r.e || '', clase: clase(r.n), m: r.m ? 1 : 0, x: r.x || null, propio: !!r.propio };
     }).filter(Boolean).sort(function (a, b) { return a.valor - b.valor; });
-    if (!l.length) return null;
-    var r = l[0]; if (l[1] && l[1].valor < r.valor * 1.7) r.otra = l[1];
-    return r;
+  }
+  /* solo: una tienda, o varias en lista. Sin eso gana la mas barata al detal; las plazas solo cuentan si se piden. */
+  function precioIng(x, precios, hoy, solo) {
+    var t = solo ? [].concat(solo) : null;
+    return comparar(x, precios, hoy).filter(function (r) { return t ? t.indexOf(r.tienda) >= 0 : !r.m; })[0] || null;
+  }
+
+  /* ---------- donde conviene comprar ---------- */
+  function combinaciones(l, n) {
+    if (!n) return [[]]; var s = [];
+    l.forEach(function (x, i) { combinaciones(l.slice(i + 1), n - 1).forEach(function (r) { s.push([x].concat(r)); }); }); return s;
+  }
+  var MENOR = 1500, POCO = 500;
+  /* Compara la misma lista en todas las tiendas y decide a cuantas vale la pena ir.
+     ings: [[nombre, cantidad, unidad]]. o: {tiendas, min, pct}. Otra tienda entra solo si ahorra min pesos y pct de la compra.
+     Lo que falta y cuesta menos de MENOR no obliga a otro viaje: se consigue en cualquier tienda. */
+  function comprar(ings, precios, hoy, o) {
+    o = o || {}; var min = o.min != null ? o.min : 4000, pct = o.pct || .04;
+    var tabla = ings.map(function (x) {
+      var v = {}; comparar(x, precios, hoy).forEach(function (r) { if (!r.m && !v[r.tienda] && (!o.tiendas || o.tiendas.indexOf(r.tienda) >= 0)) v[r.tienda] = r; });
+      var l = Object.keys(v).map(function (t) { return v[t]; }).sort(function (a, b) { return a.valor - b.valor; });
+      return { x: x, v: v, mejor: l[0] || null };
+    });
+    var tiendas = []; tabla.forEach(function (f) { Object.keys(f.v).forEach(function (t) { if (tiendas.indexOf(t) < 0) tiendas.push(t); }); });
+    function plan(set) {
+      var suma = {}, r = { tiendas: set, total: 0, costo: 0, caja: 0, menores: [], faltan: [], elige: [] };
+      function de(f, l) { return l.map(function (t) { return f.v[t]; }).filter(Boolean).sort(function (a, b) { return a.valor - b.valor; })[0]; }
+      tabla.forEach(function (f) { var e = de(f, set); if (e) suma[e.tienda] = (suma[e.tienda] || 0) + e.valor; });
+      var fuerte = set.slice().sort(function (a, b) { return (suma[b] || 0) - (suma[a] || 0); })[0];
+      tabla.forEach(function (f, i) {
+        var e = de(f, set), m = f.v[fuerte]; if (e && m && m.valor - e.valor < POCO) e = m;           // por unos pesos no se parte la compra
+        r.elige[i] = e || null;
+        if (e) { r.total += e.valor; r.costo += e.valor; r.caja += e.caja; }
+        else if (f.mejor) { if (f.mejor.valor < MENOR) { r.menores.push(f.x[0]); r.costo += f.mejor.valor * 2; } else { r.faltan.push(f.x[0]); r.costo += f.mejor.valor; } }
+      });
+      // uno o dos detalles se consiguen en la esquina; varias cosas ya son otra compra
+      if (r.menores.length > 2 || r.costo - r.total - r.faltan.reduce(function (s, n) { return s + tabla.filter(function (f) { return f.x[0] === n; })[0].mejor.valor; }, 0) > 5000) { r.faltan = r.faltan.concat(r.menores); r.menores = []; }
+      r.tiendas = set.filter(function (t) { return r.elige.some(function (e) { return e && e.tienda === t; }); });
+      return r;
+    }
+    function mejor(n) { return combinaciones(tiendas, n).map(plan).sort(function (a, b) { return a.faltan.length - b.faltan.length || a.costo - b.costo; })[0]; }
+    var solas = tiendas.map(function (t) { return plan([t]); }).sort(function (a, b) { return a.faltan.length - b.faltan.length || a.costo - b.costo; });
+    var p = solas[0] || plan([]), una = p, dos = tiendas.length > 1 ? mejor(2) : null, dif = 0, porque = '';
+    for (var n = 2; n <= 3 && n <= tiendas.length; n++) {
+      var q = n === 2 ? dos : mejor(n);
+      if (q.faltan.length < p.faltan.length || (q.faltan.length === p.faltan.length && p.costo - q.costo >= Math.max(min, p.costo * pct))) p = q; else break;
+    }
+    if (dos) dif = una.costo - dos.costo;
+    function lista(l) { return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0] || ''; }
+    function baja(l) { return l.map(function (x) { return x.toLowerCase(); }); }
+    function $(v) { return '$' + Math.round(v).toString().replace(/\B(?=(\d{3})+$)/g, '.'); }
+    if (p.tiendas.length === 1) {
+      var otra = dos && dos.tiendas.filter(function (t) { return t !== p.tiendas[0]; })[0];
+      porque = una.faltan.length ? 'Es la que más tiene de tu lista. Falta ' + lista(baja(una.faltan)) + '.' : p.menores.length ? 'Tiene casi todo.' : 'Tiene todo.';
+      if (dos && dos.tiendas.length > 1 && dif > 0 && !una.faltan.length) porque += dos.tiendas.indexOf(p.tiendas[0]) >= 0 ? ' Ir también a ' + otra + ' solo ahorra ' + $(dif) + ': no vale el viaje.' : ' Repartir la compra entre ' + lista(dos.tiendas) + ' solo ahorra ' + $(dif) + ': no vale el viaje.';
+    } else if (p.tiendas.length > 1) {
+      porque = una.faltan.length ? 'Ninguna tienda lo tiene todo: en ' + una.tiendas[0] + ' falta ' + lista(baja(una.faltan)) + '.' : 'Ahorras ' + $(una.costo - p.costo) + ' frente a comprar todo en ' + una.tiendas[0] + ', la mejor de las que tienen todo. Vale el viaje.';
+    }
+    if (p.menores.length) porque += ' ' + lista(p.menores) + (p.menores.length > 1 ? ' los consigues' : ' lo consigues') + ' en cualquier tienda cercana.';
+    var filas = tabla.map(function (f, i) { return { nombre: f.x[0], cant: f.x[1], unidad: f.x[2], r: p.elige[i], menor: !p.elige[i] && f.mejor && f.mejor.valor < MENOR ? f.mejor : null }; });
+    return { tiendas: p.tiendas, total: p.total + filas.reduce(function (s, f) { return s + (f.menor ? f.menor.valor : 0); }, 0), caja: p.caja, filas: filas, menores: p.menores, sin: tabla.filter(function (f) { return !f.mejor; }).map(function (f) { return f.x[0]; }), faltan: p.faltan, ahorro: p.tiendas.length > 1 ? una.costo - p.costo : 0, porque: porque, solas: solas };
   }
   /* El kilo mas barato de cada corte para asar. Deja fuera lo marinado, que suele traer sal. */
   var CORTES = [['Punta de anca', 'res', /punta (de )?anca/], ['Churrasco', 'res', /churrasco/], ['Chata o New York', 'res', /\bchatas?\b|new york/], ['Baby beef', 'res', /baby beef/],
-    ['Chuleta de cerdo', 'cerdo', /chuleta/], ['Lomo de cerdo', 'cerdo', /\blomo\b|canon/], ['Pechuga de pollo', 'pollo', /pechuga/], ['Muslo y contramuslo', 'pollo', /muslo|pernil/]];
+    ['Chuleta de cerdo', 'cerdo', /chuleta/], ['Lomo de cerdo', 'cerdo', /\blomo\b|canon/], ['Pechuga de pollo', 'pollo', /pechuga/], ['Muslo y contramuslo', 'pollo', /muslo|pernil/], ['Entraña', 'res', /entrana/], ['Colita de cuadril', 'res', /colita|cuadril/], ['Para asar o sirloin', 'res', /sirloin|para asar|asar especial/], ['Costilla de cerdo', 'cerdo', /costilla/]];
   function mejoresCortes(ofertas) {
     return CORTES.map(function (c) {
-      var l = (ofertas || []).filter(function (o) { var n = norm(o.n); return o.a === c[1] && o.k > 0 && c[2].test(n) && !/marinad|\bmdo\b|chuleta de pechuga/.test(n); }).sort(function (a, b) { return a.k - b.k; });
+      var l = (ofertas || []).filter(function (o) { var n = norm(o.n); return !o.m && o.a === c[1] && o.k > 0 && c[2].test(n) && !/marinad|\bmdo\b|chuleta de pechuga/.test(n); }).sort(function (a, b) { return a.k - b.k; });
       return l.length ? { corte: c[0], a: c[1], o: l[0] } : null;
+    }).filter(Boolean);
+  }
+  /* Lista de hoy: sin lo vencido, y con el precio normal si la rebaja es de otro dia. */
+  function vigentes(ofertas, hoy) {
+    return (ofertas || []).map(function (o) {
+      var a = alDia(o, hoy); if (!a) return null; if (a.d === o.d) return o;
+      var c = Object.assign({}, o, { p: a.p, d: 0 }); if (o.k) c.k = Math.round(o.k * a.f); return o.a ? c : null;
     }).filter(Boolean);
   }
   function costoPlato(p, precios, hoy, solo) {
@@ -291,7 +370,7 @@
   }
   function resumenTiendas(ofertas) {
     var g = {};
-    (ofertas || []).forEach(function (o) { var x = g[o.t] = g[o.t] || { t: o.t, n: 0, max: 0 }; if (o.d > 0) { x.n++; x.max = Math.max(x.max, o.d); } });
+    (ofertas || []).forEach(function (o) { var x = g[o.t] = g[o.t] || { t: o.t, n: 0, max: 0 }; var d = o.d || (o.x ? o.x[2] : 0); if (o.m) x.m = 1; if (d > 0) { x.n++; x.max = Math.max(x.max, d); } });
     return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.n - a.n; });
   }
   function cantidad(x) {
@@ -329,6 +408,51 @@
       for (var i = 0; i < 3; i++) if (c.nivel[i]) { s[i] += c.nivel[i]; n[i]++; }
     });
     return s.map(function (x, i) { if (!n[i]) return 0; var m = x / n[i]; return m < 1.5 ? 1 : m < 2.2 ? 2 : 3; });
+  }
+
+  /* ---------- nutricion estimada (tabla USDA) y meta de peso ---------- */
+  function gramos(x, tabla) {
+    var u = norm(x[2]), t = tabla && tabla[x[0]];
+    return u === 'g' || u === 'ml' ? x[1] : t && t[2] ? x[1] * t[2] : 0;
+  }
+  function nutrientes(ing, tabla) {
+    return (ing || []).reduce(function (s, x) { var t = tabla && tabla[x[0]], g = t ? gramos(x, tabla) : 0; return t ? { prot: s.prot + t[0] * g / 100, kcal: s.kcal + t[1] * g / 100 } : s; }, { prot: 0, kcal: 0 });
+  }
+  function medio(r) { return Array.isArray(r) && r.length === 2 ? (r[0] + r[1]) / 2 : 0; }
+  function ultimoPeso(per) { var l = (per.pesos || []).filter(function (x) { return Number(x.kg) > 0 && esFecha(x.fecha); }).sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; }); return l[0] || null; }
+  var PARTE = { mayor: .24, deportista: .43, adulto: .33 }, EDAD = 20;
+  /* Lo que necesita y lo que le da el menu en un dia. Energia: Mifflin-St Jeor por actividad, y 10 % mas mientras sube de peso. Proteina: 1,6 g por kilo. */
+  function metaDia(per, f, platos, tabla) {
+    var u = ultimoPeso(per), kg = u ? +u.kg : medio(per.rangoPeso), cm = +per.talla || medio(per.rangoTalla), meta = +per.meta || 0; if (!kg) return null;
+    var tipo = dia(f) === 0 ? 'partido' : (per.entrena || []).indexOf(dia(f)) >= 0 ? 'entreno' : 'descanso', sube = meta > kg;
+    var kcal = (10 * kg + 6.25 * (cm || 178) - 5 * EDAD + 5) * { descanso: 1.5, entreno: 1.75, partido: 1.8 }[tipo] * (sube ? 1.1 : 1);
+    var da = (platos || []).filter(Boolean).reduce(function (s, p) { var n = nutrientes(p.ing, tabla); return { prot: s.prot + n.prot * PARTE[per.tipo], kcal: s.kcal + n.kcal * PARTE[per.tipo] }; }, { prot: 0, kcal: 0 });
+    var r = { kg: kg, cm: cm, meta: meta, aprox: !u || !per.talla, tipo: tipo, prot: Math.round(1.6 * kg), kcal: Math.round(kcal / 50) * 50, da: { prot: Math.round(da.prot), kcal: Math.round(da.kcal / 50) * 50 } };
+    r.falta = { prot: Math.max(0, r.prot - r.da.prot), kcal: Math.max(0, r.kcal - r.da.kcal) };
+    if (sube) { r.semana = [kg * .0025, kg * .005]; r.meses = [Math.round((meta - kg) / r.semana[1] / 4.35), Math.round((meta - kg) / r.semana[0] / 4.35)]; }
+    return r;
+  }
+  /* Que sumar para cubrir lo que falta: la combinacion mas barata de 1 a 3 opciones que llega cerca. op: [{prot, kcal, costo}] */
+  function completar(falta, op) {
+    if (falta.kcal < 150 && falta.prot < 10) return [];
+    var l = [1, 2, 3].reduce(function (s, n) { return s.concat(combinaciones(op, n)); }, []).map(function (c) {
+      var k = c.reduce(function (s, x) { return s + x.kcal; }, 0), p = c.reduce(function (s, x) { return s + x.prot; }, 0), q = c.reduce(function (s, x) { return s + x.costo; }, 0);
+      return { c: c, v: q + Math.max(0, falta.kcal * .85 - k) * 15 + Math.max(0, falta.prot - p) * 200 + Math.max(0, k - falta.kcal * 1.25) * 6 };
+    }).sort(function (a, b) { return a.v - b.v; });
+    return l.length ? l[0].c : [];
+  }
+  /* Fruta, snack y alimento nuevo de cada dia. Cambian con la fecha, prefieren lo que tiene rebaja y saltan lo que no gusta. */
+  function recomendarHoy(b, precios, hoy, per, saber) {
+    var no = partes(per && per.noGusta).map(function (x) { return singular(norm(x)); });
+    function gusta(n) { var v = saber && saber.platos[norm(n)]; return !(v && v.total < 0) && !no.some(function (x) { return contiene(norm(n), x); }) && !choques({ nombre: n, ing: [[n, 1, 'g']] }, per ? [per] : []).length; }
+    function sirve(l) { return l.every(function (x) { return gusta(x[0]); }); }
+    var frutas = [['Banano', 1, 'und'], ['Papaya', 250, 'g'], ['Manzana', 1, 'und'], ['Piña', 200, 'g'], ['Mango', 1, 'und'], ['Fresa', 150, 'g'], ['Mandarina', 2, 'und'], ['Pera', 1, 'und']].concat(b.nuevos.filter(function (x) { return x.fruta; }).map(function (x) { return [x.n, x.cant, x.unidad]; }))
+      .filter(function (x) { return gusta(x[0]); }).map(function (x) { return { ing: x, r: precioIng(x, precios, hoy) }; }).filter(function (x) { return x.r; }).sort(function (a, c) { return a.r.valor * (1 - a.r.d / 100) - c.r.valor * (1 - c.r.d / 100); });
+    var cinco = frutas.slice(0, 5).sort(function (a, c) { return dado(hoy + c.ing[0]) - dado(hoy + a.ing[0]); });
+    var nuevos = b.nuevos.filter(function (x) { return gusta(x.n) && !(saber && saber.platos[norm(x.n)]); }).map(function (x) { return { x: x, r: precioIng([x.n, x.cant, x.unidad], precios, hoy) }; }).filter(function (x) { return x.r && (!cinco[0] || cinco[0].ing[0] !== x.x.n); })
+      .sort(function (a, c) { return dado(hoy + c.x.n) + (c.r.d >= 15 ? .4 : 0) - dado(hoy + a.x.n) - (a.r.d >= 15 ? .4 : 0); });
+    var sn = b.loncheras.filter(function (x) { return gusta(x.nombre) && sirve(x.ing); }).sort(function (a, c) { return (dia(hoy) === 0 ? /partido/.test(c.cuando) - /partido/.test(a.cuando) : 0) || dado(hoy + c.id) - dado(hoy + a.id); });
+    return { fruta: cinco[0] || null, frutas: frutas.slice(0, 4), nuevo: nuevos[0] || null, snack: sn[0] || null };
   }
 
   /* ---------- avisos de salud: nunca dan dosis ni diagnostico ---------- */
@@ -432,7 +556,7 @@
   }
 
   var api = { MOMENTOS: MOMENTOS, TIPOS: TIPOS, SECCIONES: SECCIONES, norm: norm, partes: partes, texto: texto, fecha: fecha, esFecha: esFecha, sumar: sumar, dia: dia, lunes: lunes, dias: dias,
-    terminos: terminos, choques: choques, choquesTexto: choquesTexto, limpiarPlato: limpiarPlato, listaPasos: listaPasos, minutosPaso: minutosPaso, parteDe: parteDe, partesPlato: partesPlato, claveIng: claveIng, porTienda: porTienda, resumenTiendas: resumenTiendas, semanaTiendas: semanaTiendas, resumenGustos: resumenGustos, escoger: escoger, menuBase: menuBase,
+    terminos: terminos, choques: choques, choquesTexto: choquesTexto, limpiarPlato: limpiarPlato, listaPasos: listaPasos, minutosPaso: minutosPaso, parteDe: parteDe, partesPlato: partesPlato, claveIng: claveIng, porTienda: porTienda, resumenTiendas: resumenTiendas, semanaTiendas: semanaTiendas, resumenGustos: resumenGustos, esSopa: esSopa, comparar: comparar, comprar: comprar, vigentes: vigentes, nutrientes: nutrientes, ultimoPeso: ultimoPeso, metaDia: metaDia, completar: completar, recomendarHoy: recomendarHoy, escoger: escoger, menuBase: menuBase,
     revisarPropuesta: revisarPropuesta, costoMenu: costoMenu, listaMercado: listaMercado, cantidad: cantidad, alDia: alDia, precioIng: precioIng, costoPlato: costoPlato, mejoresCortes: mejoresCortes, contarRojas: contarRojas, esRoja: esRoja, TOPE_ROJA: TOPE_ROJA, sumaGastos: sumaGastos, resumenGasto: resumenGasto, leerPesos: leerPesos,
     semaforo: semaforo, avisos: avisos, urlSegura: urlSegura, estadoDescuento: estadoDescuento, aplica: aplica, unirDescuentos: unirDescuentos, descuentosDe: descuentosDe,
     tieneTarjeta: tieneTarjeta, mejorDia: mejorDia, limpiarHallazgos: limpiarHallazgos, sacarJson: sacarJson };

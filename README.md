@@ -75,29 +75,34 @@ La app usa el conector de Croma de quien la abre. En esta instalación el conect
 
 ## Chef de la casa
 
-App aparte, en `chef/`. Muestra la receta del día para tres tipos de persona (mayor, deportista y adulto), con
-ingredientes por tienda, precio y pasos; arma la semana, muestra ofertas y días de descuento, y lleva el gasto.
-No comparte datos ni código con A Tiempo.
+App aparte, en `chef/`. Da la receta del día para tres tipos de persona (mayor, deportista y adulto), arma la semana,
+dice en qué tienda conviene comprar y por qué, y tiene un apartado para subir de peso jugando vóley: meta, snacks,
+loncheras, fruta y un alimento nuevo cada día. No comparte datos ni código con A Tiempo.
 
 - `chef/index.html`, `chef/app.js`: pantallas. `chef/logica.js`: funciones puras, con pruebas.
-- `chef/base.json`: platos y descuentos con su fuente. En cada plato, `pasos` es una lista, `casa` son los básicos de
-  despensa que no entran en la cuenta y `antes` avisa si hay que remojar. `chef/precios.json`: precios y ofertas de Jumbo y Olímpica.
-- Se publica como artifact privado con `db`, `user`, `sample` (con `webSearch`), `dictation` y `tts`. Alergias, pesos,
-  barrio y gastos quedan solo en `data/users/<id>/`, nunca en el código.
+- `chef/base.json`: recetas, loncheras, alimentos nuevos, descuentos con su fuente y nutrición por 100 g (USDA SR Legacy
+  2018). En cada plato, `pasos` es una lista, `casa` son los básicos que no entran en la cuenta y `antes` avisa el remojo.
+- `chef/precios.json`: lo arma `herramientas/precios.py` con Jumbo, Olímpica, D1, Colsubsidio, Makro, Carulla, el folleto
+  de Ara y los precios al por mayor de plazas (DANE).
+- Se publica como artifact privado con `db`, `user`, `sample` (con `webSearch`), `dictation` y `tts`. Alergias, gustos, pesos,
+  estatura, barrio y gastos quedan solo en `data/users/<id>/`, nunca en el código.
 
-Actualizar precios (unos 35 segundos) y probar:
+Actualizar precios (unos 2 minutos), probar y ver qué vale la pena avisar:
 
 ```bash
 python3 herramientas/precios.py chef/base.json chef/precios.json
 node pruebas/chef.prueba.js
+node herramientas/avisos.js
 ```
 
-Reglas que el código hace cumplir: un alimento prohibido no aparece en el menú, máximo 3 comidas con res o cerdo por
-semana, asado el domingo y las carnes que se buscan en la web a máximo una hora de viaje. Éxito bloquea la lectura
-automática, así que sus productos no están en la lista. Olímpica pide no usar `&` ni `%` en las direcciones.
+Para no equivocarse con los precios:
 
-## Fuentes
+- **Olímpica cambia por ciudad.** Sin escoger ciudad muestra Barranquilla. El lector fija Bogotá, y si no puede, no la usa.
+- **Carulla** muestra el precio de la porción junto al de lista por kilo. Vale el precio por gramo de la página.
+- **Ara** publica el folleto como imagen. Cada jueves hay que leerlo y pasarlo a `herramientas/folleto-ara.json`. El sitio
+  <https://aratiendas.com/folleto-app/> trae un `manifest.json` con las páginas.
+- **Plazas** es precio al por mayor (`m`): sirve para comparar y nunca gana la recomendación.
+- Éxito, Zapatoca y PriceSmart no permiten lectura automática. En la app se puede anotar a mano un precio visto.
 
-- Horarios y recorridos: datos abiertos de TransMilenio S.A. (GTFS).
-- En vivo: Croma.
-- Mapa: © OpenStreetMap, OpenMapTiles y OpenFreeMap. Dibujado con MapLibre GL JS.
+Reglas que el código hace cumplir: otra tienda entra solo si ahorra $4.000 y 4 % de la compra; un alimento prohibido no
+aparece; lo que no gusta queda por fuera; máximo una sopa si no gustan y 3 comidas con res o cerdo por semana.

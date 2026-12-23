@@ -1,0 +1,30 @@
+{
+  "tienda": "Ara",
+  "desde": "2026-12-17",
+  "hasta": "2026-12-23",
+  "url": "https://aratiendas.com/folleto-app/",
+  "nota": "Leido a mano: el folleto es una imagen. Cada producto lleva nombre, precio en oferta, precio regular (0 si no lo dice) y categoria.",
+  "productos": [
+    ["Carne de res molida 85/15 x 500 g", 12560, 15700, "Carnes y pollo"],
+    ["Carne de res bola de pierna x 500 g", 16240, 20300, "Carnes y pollo"],
+    ["Pulpa de cerdo x 500 g", 7190, 11990, "Carnes y pollo"],
+    ["Chuleta de cerdo x 500 g", 10790, 13490, "Carnes y pollo"],
+    ["Muslos de pollo congelados x 500 g", 4990, 6245, "Carnes y pollo"],
+    ["Huevos tipo A x 30 und", 14990, 0, "Lácteos y huevos"],
+    ["Arroz Diana Premium x 4000 g", 20990, 24990, "Despensa"],
+    ["Arroz Diana Cosecha Especial x 1000 g", 7990, 9990, "Despensa"],
+    ["Arroz Diana x 10000 g", 35800, 39790, "Despensa"],
+    ["Lenteja Del Costal x 500 g", 1590, 0, "Despensa"],
+    ["Brócoli congelado Sembralta x 500 g", 6490, 0, "Congelados y listos"],
+    ["Pasta fusilli Conzazoni x 500 g", 6990, 8790, "Despensa"],
+    ["Pasta fettuccine Conzazoni x 500 g", 6990, 8790, "Despensa"],
+    ["Aceite de canola Diana Premium x 900 ml", 13990, 17490, "Despensa"],
+    ["Harina de maíz blanco Diana x 1000 g", 2690, 2990, "Despensa"],
+    ["Café molido Colina Juan Valdez x 200 g", 15990, 19990, "Despensa"],
+    ["Té negro chai Bem x 12 und", 3990, 4990, "Bebidas"],
+    ["Gelatina sin sabor Gel'hada x 30 g", 2550, 3190, "Despensa"],
+    ["Leche en polvo Colanta x 900 g", 30590, 33990, "Lácteos y huevos"],
+    ["Leche en polvo El Rodeo x 500 g", 15990, 21490, "Lácteos y huevos"],
+    ["Galletas Ducales x 9 und", 6790, 7990, "Pasabocas"]
+  ]
+}
