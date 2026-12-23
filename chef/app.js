@@ -6,7 +6,7 @@
   var DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   var MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
   var NIVEL = ['sin dato', 'baja', 'media', 'alta'], NUTRI = ['Grasa', 'Sal', 'Azúcar'];
-  var LISTAS = ['comidas', 'gastos', 'gustos', 'descuentos', 'menus'];
+  var LISTAS = ['comidas', 'gastos', 'gustos', 'descuentos', 'menus', 'cocina'];
   var CLASES = { super: 'Supermercados', plaza: 'Plazas', restaurante: 'Restaurantes', domicilio: 'Domicilios' };
 
   function perfilNuevo() {
@@ -16,12 +16,15 @@
       { id: 'adulto', tipo: 'adulto', nombre: 'Adulto', alergias: '', noGusta: '', gusta: '', condiciones: '', medicinas: '', pesos: [] }
     ], zona: '', viaje: 60, presupuesto: 0, tarjetas: '', partidoHora: '', busqueda: {} };
   }
-  var S = { perfil: perfilNuevo(), comidas: [], gastos: [], gustos: [], descuentos: [], menus: [], platos: [], descBase: [], precios: { ing: {}, ofertas: [] } };
+  var S = { perfil: perfilNuevo(), comidas: [], gastos: [], gustos: [], descuentos: [], menus: [], cocina: [], platos: [], descBase: [], precios: { ing: {}, ofertas: [] } };
   var nube = { estado: 'cargando', db: null, uid: null, cola: {} };
   var vista = 'hoy', fechaVer = null, quien = 1, pestOf = 'productos', filtro = { q: '', cat: 'Todas', a: 'todas', tienda: 'Todas', orden: 'pct', n: 40 };
   var muestra = null, voz = null, dictado = null, puedeBuscar = false;
   var chat = { turnos: [], ocupado: false, parcial: '', ctl: null, oyendo: false, base: '', borrador: '' };
   var tarea = '', abierto = null, tareaCtl = null;
+  /* mom: comida que se mira. parteSel: parte del plato tocada. modoT: comprar todo en esa tienda. diaT: dia elegido por tienda. */
+  var mom = momentoAhora(), parteSel = '', modoT = '', diaT = {}, relojes = {}, audio = null;
+  function momentoAhora() { var x = new Date().getHours(); return x < 10 ? 'desayuno' : x < 15 ? 'almuerzo' : x < 18 ? 'onces' : 'comida'; }
 
   /* ---------- utilidades ---------- */
   function h(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -70,7 +73,7 @@
         var desde = L.sumar(hoy(), -190), pre = 'data/users/' + u;
         return limite(Promise.all([nube.db.doc(pre + '/perfil').get()].concat(LISTAS.map(function (l) {
           var c = nube.db.collection(pre + '/lists/' + l);
-          return (l === 'comidas' || l === 'gastos' ? c.where('fecha', '>=', desde) : c).limit(1000).get();
+          return (l === 'comidas' || l === 'gastos' || l === 'cocina' ? c.where('fecha', '>=', desde) : c).limit(1000).get();
         }))), 20000).then(function (f) {
           // sin confirmacion del servidor no se escribe, para no pisar lo guardado
           if (f.some(function (x) { return x.metadata && x.metadata.fromCache; })) throw new Error('sin confirmar');
@@ -87,7 +90,7 @@
       muestra = s; if (!s) return;
       return s.limits().then(function (l) { puedeBuscar = !!(l && l.webSearch); }, function () { /* sin dato */ });
     }).catch(function () { /* sin Claude */ }).then(pintar);
-    window.claude.use('tts').then(function (t) { voz = t; }).catch(function () { /* sin voz */ });
+    window.claude.use('tts').then(function (t) { voz = t; if (t && vista === 'hoy') pintar(); }).catch(function () { /* sin voz */ });
     window.claude.use('dictation').then(function (d) {
       dictado = d; if (!d) return;
       function pon(t) { chat.borrador = t; if ($('chat-t')) $('chat-t').value = t; }
@@ -108,12 +111,14 @@
     var m = S.menus.filter(function (x) { return x.inicio === inicio; })[0];
     var prop = m && Array.isArray(m.dias) && m.dias.map(function (d) {
       var r = {};
-      L.MOMENTOS.forEach(function (k) { var p = L.limpiarPlato(d && d[k]); if (p && !L.choques(p, S.perfil.familia).length) r[k] = p; });
+      L.MOMENTOS.forEach(function (k) { var p = alCorriente(L.limpiarPlato(d && d[k])); if (p && !L.choques(p, S.perfil.familia).length) r[k] = p; });
       return r;
     });
     var s = L.menuBase(S.platos, inicio, S.perfil.familia, saber(), prop || null);
     s.compra = m && m.compra || {}; s.origen = m && m.origen || 'base'; return s;
   }
+  /* Un plato base guardado antes toma los ingredientes y pasos actuales de base.json. */
+  function alCorriente(p) { return p && S.platos.filter(function (x) { return x.nombre === p.nombre; })[0] || p; }
   function menuDia(f) { return menu(L.lunes(f)).dias[(L.dia(f) + 6) % 7]; }
   function guardarPlato(f, m, plato) {
     var s = menu(L.lunes(f)); s.dias[(L.dia(f) + 6) % 7][m] = plato; poner('menus', s);
@@ -153,24 +158,52 @@
   function cabeza(t, sub, extra) {
     return '<header class="banda mango pila"><div class="arriba"><h1>' + h(t) + '</h1><button class="bt2" data-a="familia">Familia</button></div>' + (sub ? '<p>' + sub + '</p>' : '') + (extra || '') + '</header>' + avisoNube();
   }
-  /* El plato: guia visual de proporciones, dibujado como almuerzo servido. */
-  function dibujo(tipo) {
-    var pr = { mayor: [35, 35, 30], deportista: [30, 30, 40], adulto: [50, 25, 25] }[tipo], a = -90, C = 170, R = 118;
+  /* El plato: guia visual de proporciones. Cada parte se dibuja segun lo que trae la receta: [fondo, ancho, alto, trama, giro, color en la lista]. */
+  var TRAMA = {
+    verdura: ['#2f9e4f', 46, 46, '<path d="M6 24C10 6 26 6 32 14 26 28 14 30 6 24Z" fill="#6cc64f"/><path d="M7 24 29 14" stroke="#2f9e4f" stroke-width="2"/><circle cx="36" cy="36" r="8" fill="#ff8a1f"/><circle cx="36" cy="36" r="4" fill="#ffab52"/>'],
+    fruta: ['#ff9a3d', 40, 40, '<circle cx="12" cy="12" r="9" fill="#ffd15c"/><circle cx="12" cy="12" r="3" fill="#ff9a3d"/><circle cx="31" cy="29" r="7" fill="#e0405f"/><path d="M28 27l1 1M34 27l-1 1M31 31v1" stroke="#ffd7dd" stroke-width="2" stroke-linecap="round"/>'],
+    res: ['#8a3b22', 26, 26, '<path d="M0 7H26" stroke="#4a1a0e" stroke-width="6"/><path d="M0 14H26" stroke="#b9603c" stroke-width="3"/>', 38],
+    cerdo: ['#d7906f', 26, 26, '<path d="M0 7H26" stroke="#9c5537" stroke-width="5"/><path d="M0 14H26" stroke="#f0bfa4" stroke-width="3"/>', 38],
+    pollo: ['#e2a64c', 26, 26, '<path d="M0 7H26" stroke="#a5681f" stroke-width="5"/><path d="M0 14H26" stroke="#f7d18a" stroke-width="3"/>', 38],
+    pescado: ['#f4c3a6', 28, 18, '<path d="M0 12q7-10 14 0t14 0" stroke="#dc8f6c" stroke-width="3" fill="none"/>'],
+    huevo: ['#fffaf0', 52, 52, '<circle cx="26" cy="26" r="13" fill="#ffb61f"/><circle cx="22" cy="22" r="4" fill="#ffe08a"/>', 0, '#ffb61f'],
+    grano: ['#9a6a35', 24, 22, '<ellipse cx="7" cy="6" rx="5" ry="3.500" fill="#6f4518"/><ellipse cx="18" cy="11" rx="5" ry="3.500" fill="#c48f50"/><ellipse cx="8" cy="17" rx="5" ry="3.500" fill="#7d5120"/>'],
+    lacteo: ['#fffdf6', 40, 22, '<path d="M0 12q10-10 20 0t20 0" stroke="#e7d9b8" stroke-width="4" fill="none"/>', 0, '#eadfc4'],
+    arroz: ['#fff0c4', 22, 20, '<path d="M4 5l6 3M14 3l4 5M5 15l5-3M14 15l6-1" stroke="#e3bd62" stroke-width="3.500" stroke-linecap="round"/>'],
+    papa: ['#f6cb55', 34, 32, '<rect x="3" y="4" width="15" height="12" rx="5" fill="#ffe18c"/><rect x="18" y="17" width="14" height="11" rx="5" fill="#e6ae2b"/>', 14],
+    pan: ['#f0cf8c', 34, 34, '<circle cx="10" cy="10" r="5" fill="#c98b3f"/><circle cx="26" cy="22" r="4" fill="#d9a35a"/><circle cx="12" cy="27" r="2.500" fill="#c98b3f"/>']
+  };
+  function trama(x, p) {
+    var n = L.norm(x.que[0]);
+    if (x.k === 'c') return TRAMA[p.prot] ? p.prot : 'pollo';
+    if (x.k === 'v') return x.fruta === 2 ? 'fruta' : 'verdura';
+    return /arroz|avena|quinua/.test(n) ? 'arroz' : /papa|yuca|platano|mazorca/.test(n) ? 'papa' : 'pan';
+  }
+  function dibujo(l, p) {
+    var a = -90, C = 170, R = 118, s = '', def = '', tot = l.reduce(function (z, x) { return z + x.pct; }, 0);
     function pt(g, r) { return (C + r * Math.cos(g * Math.PI / 180)).toFixed(1) + ' ' + (C + r * Math.sin(g * Math.PI / 180)).toFixed(1); }
-    var fill = ['#2f9e4f', '#8a3b22', '#fff0c4'], pat = ['v', 'c', 'g'], txt = ['Verdura', 'Proteína', tipo === 'mayor' ? 'Puré o arroz' : 'Arroz o papa'];
-    var s = '', et = '';
-    pr.forEach(function (p, i) {
-      var b = a + p * 3.6, d = 'M' + C + ' ' + C + 'L' + pt(a, R) + 'A' + R + ' ' + R + ' 0 ' + (p > 50 ? 1 : 0) + ' 1 ' + pt(b, R) + 'Z', m = (a + b) / 2, q = pt(m, 72).split(' ');
-      s += '<path d="' + d + '" fill="' + fill[i] + '" stroke="#fff" stroke-width="7" stroke-linejoin="round"/><path d="' + d + '" fill="url(#p-' + pat[i] + ')"/>';
-      var w = txt[i].length * 8.2 + 18;
-      et += '<rect x="' + (q[0] - w / 2) + '" y="' + (q[1] - 14) + '" width="' + w + '" height="28" rx="8" fill="#fff"/><text x="' + q[0] + '" y="' + (+q[1] + 5) + '" text-anchor="middle" font-size="15" font-weight="700" fill="#2b1038">' + txt[i] + '</text>';
+    l.forEach(function (x) {
+      var T = TRAMA[trama(x, p)], b = a + 360 * x.pct / tot, m = (a + b) / 2 * Math.PI / 180, solo = l.length === 1;
+      var d = solo ? 'M170 52A118 118 0 1 1 169.900 52Z' : 'M' + C + ' ' + C + 'L' + pt(a, R) + 'A' + R + ' ' + R + ' 0 ' + (b - a > 180 ? 1 : 0) + ' 1 ' + pt(b, R) + 'Z';
+      def += '<pattern id="t-' + x.k + '" width="' + T[1] + '" height="' + T[2] + '" patternUnits="userSpaceOnUse"' + (T[4] ? ' patternTransform="rotate(' + T[4] + ')"' : '') + '>' + T[3] + '</pattern>';
+      s += '<g class="trozo' + (x.k === parteSel ? ' sale' : '') + '" data-a="parte" data-v="' + x.k + '" style="--x:' + (solo ? 0 : 15 * Math.cos(m)).toFixed(1) + 'px;--y:' + (solo ? 0 : 15 * Math.sin(m)).toFixed(1) + 'px"><path d="' + d + '" fill="' + T[0] + '" stroke="#fff" stroke-width="7" stroke-linejoin="round"/><path d="' + d + '" fill="url(#t-' + x.k + ')"/></g>';
       a = b;
     });
-    return '<svg viewBox="0 0 340 344" role="img" aria-label="Plato: ' + pr[0] + ' % verdura, ' + pr[1] + ' % proteína, ' + pr[2] + ' % harina"><defs>' +
-      '<pattern id="p-v" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M6 24C10 6 26 6 32 14 26 28 14 30 6 24Z" fill="#6cc64f"/><path d="M7 24 29 14" stroke="#2f9e4f" stroke-width="2"/><circle cx="36" cy="36" r="8" fill="#ff8a1f"/><circle cx="36" cy="36" r="4" fill="#ffab52"/></pattern>' +
-      '<pattern id="p-c" width="26" height="26" patternUnits="userSpaceOnUse" patternTransform="rotate(38)"><path d="M0 7H26" stroke="#4a1a0e" stroke-width="6"/><path d="M0 14H26" stroke="#b9603c" stroke-width="3"/></pattern>' +
-      '<pattern id="p-g" width="22" height="20" patternUnits="userSpaceOnUse"><path d="M4 5l6 3M14 3l4 5M5 15l5-3M14 15l6-1" stroke="#e3bd62" stroke-width="3.500" stroke-linecap="round"/></pattern></defs>' +
-      '<ellipse cx="176" cy="184" rx="160" ry="156" fill="#d99a00"/><circle cx="170" cy="170" r="156" fill="#fff"/><circle cx="170" cy="170" r="132" fill="#f3e9f7"/><path d="M40 118A140 140 0 0 1 118 40" stroke="#cf1c55" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M300 222A140 140 0 0 1 222 300" stroke="#cf1c55" stroke-width="7" fill="none" stroke-linecap="round"/>' + s + et + '</svg>';
+    return '<svg viewBox="0 0 340 344" aria-hidden="true"><defs>' + def + '</defs><ellipse cx="176" cy="184" rx="160" ry="156" fill="#d99a00"/><circle cx="170" cy="170" r="156" fill="#fff"/><circle cx="170" cy="170" r="134" fill="#f3e9f7"/><path d="M40 118A140 140 0 0 1 118 40" stroke="#cf1c55" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M300 222A140 140 0 0 1 222 300" stroke="#cf1c55" stroke-width="7" fill="none" stroke-linecap="round"/>' + s + '</svg>';
+  }
+  function clase(x) { return { v: ['verdura', 'fruta y verdura', 'fruta'][x.fruta], c: 'proteína', g: 'harina' }[x.k]; }
+  function nombreParte(x) { return x.k === 'v' ? ['Verdura', 'Fruta y verdura', 'Fruta'][x.fruta] : x.que[0]; }
+  function enLista(l) { l = l.map(function (n, i) { return i ? n.charAt(0).toLowerCase() + n.slice(1) : n; }); return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0] || ''; }
+  /* Lo que se lee debajo del plato: la porcion de la persona, o la parte que toco. */
+  function textoPlato(p, per) {
+    var x = L.partesPlato(p, per.tipo).filter(function (y) { return y.k === parteSel; })[0];
+    if (!x) return '<b>' + h(per.nombre) + ':</b> ' + h(p.aj[per.tipo]);
+    return '<b>' + (mom === 'onces' ? mayus(clase(x)) + ':</b> ' : h(per.nombre) + ':</b> ' + (x.pct === 100 ? 'todo el plato' : 'cerca del ' + x.pct + ' % del plato') + ' es ' + clase(x) + '. ') + h(enLista(x.que)) + '.';
+  }
+  function platoVivo(p, per) {
+    var l = L.partesPlato(p, per.tipo); if (!l.length) return '';
+    return '<div class="pila"><div class="plato"><div class="leyenda">' + l.map(function (x) { return '<button data-a="parte" data-v="' + x.k + '" aria-pressed="' + (x.k === parteSel) + '"><i style="background:' + (TRAMA[trama(x, p)][5] || TRAMA[trama(x, p)][0]) + '"></i><span>' + h(nombreParte(x)) + '<small>' + (mom !== 'onces' ? x.pct + ' % del plato' : x.k === 'v' ? h(enLista(x.que)) : mayus(clase(x))) + '</small></span></button>'; }).join('') + '</div>' + dibujo(l, p) + '</div>' +
+      seg('quien', S.perfil.familia.map(function (x, i) { return [i, x.nombre]; }), quien) + '<p id="plato-t" aria-live="polite">' + textoPlato(p, per) + '</p></div>';
   }
   function metaProteina(p) {
     var w = (p.pesos || []).slice().sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; })[0], kg = w ? +w.kg : 0;
@@ -191,27 +224,131 @@
 
   /* ---------- pantallas ---------- */
   var V = {};
-  V.hoy = function () {
-    var f = dia(), d = menuDia(f), p = S.perfil.familia[quien] || S.perfil.familia[0], g = L.resumenGasto(S.gastos, hoy(), S.perfil.presupuesto);
-    var av = S.perfil.familia.reduce(function (a, x) { return a.concat(L.avisos(x, S.comidas, hoy()).map(function (t) { return [x.nombre, t]; })); }, []);
-    var t = '<header class="banda mango"><div class="arriba"><button class="bt2" data-a="dia" data-v="-1" aria-label="Día anterior">‹</button><b>' + (f === hoy() ? 'Hoy, ' : '') + larga(f) + '</b><button class="bt2" data-a="dia" data-v="1" aria-label="Día siguiente">›</button><button class="bt2" data-a="familia">Familia</button></div>' +
-      '<div class="heroe"><div class="pila"><h1>' + h(d.almuerzo ? d.almuerzo.nombre : 'Almuerzo por definir') + '</h1>' + seg('quien', S.perfil.familia.map(function (x, i) { return [i, x.nombre]; }), quien) +
-      '<p><b>' + h(p.nombre) + ':</b> ' + h(d.almuerzo ? d.almuerzo.aj[p.tipo] : '') + '</p><p class="sub">' + h(metaProteina(p)) + '</p></div><div>' + dibujo(p.tipo) + '</div></div></header>' + avisoNube() + '<section class="banda pila">';
-    if (av.length) t += av.map(function (x) { return '<div class="' + (/poco en|Bajó/.test(x[1]) ? 'aviso' : 'caja') + '"><b>' + h(x[0]) + '.</b> ' + h(x[1]) + '</div>'; }).join('');
-    t += partido(f) + '<div>';
-    L.MOMENTOS.forEach(function (m) {
-      var x = d[m], ya = S.comidas.filter(function (c) { return c.fecha === f && c.momento === m; })[0];
-      t += '<article class="comida"><div class="fila entre"><span class="momento">' + NOMBRE[m] + '</span>' + (ya ? '<span class="est n1">Anotado</span>' : '') + '</div>';
-      if (!x) t += '<p>No hay un plato base sin alergias para este momento. Pídele uno al chef.</p></article>';
-      else {
-        var c = L.costoPlato(x, S.precios, hoy());
-        t += '<button class="plato-n" data-a="plato" data-m="' + m + '">' + h(x.nombre) + '</button><p>' + h(x.aj[p.tipo]) + '</p>' + niveles(x.nivel) +
-          '<div class="fila"><button class="bt" data-a="plato" data-m="' + m + '">Ingredientes y precios, ' + textoCosto(c, x) + '</button><button class="bt2" data-a="comimos" data-m="' + m + '">' + (ya ? 'Editar' : 'Lo comimos') + '</button><button class="bt2" data-a="cambiar" data-m="' + m + '">Cámbialo</button></div></article>';
-      }
+  /* ---------- tiendas: cada una con su color y su icono. Son colores de esta app, no logos ---------- */
+  var TIENDAS = [[/jumbo/, '#1d7a3c', '#fff', 'carro'], [/olimpica/, '#1f5fbf', '#fff', 'canasta'], [/exito|carulla/, '#ffcf3d', '#2b1038', 'bolsa'], [/\bd1\b/, '#d4372c', '#fff', 'bolsa'], [/\bara\b/, '#e8621a', '#2b1038', 'bolsa'], [/campesin|plaza/, '#8a4b1f', '#fff', 'hoja'], [/colsubsidio/, '#0e7c86', '#fff', 'canasta']];
+  var DIBUJO_T = {
+    carro: '<path d="M2 4h3l3 11h10l3-8H6"/><circle cx="9.500" cy="19.500" r="1.500"/><circle cx="16.500" cy="19.500" r="1.500"/>',
+    canasta: '<path d="M3 10h18l-2 10H5zM7 10l4-6M17 10l-4-6M9 14v3M15 14v3"/>',
+    bolsa: '<path d="M5 8h14l1 13H4zM9 11V7a3 3 0 0 1 6 0v4"/>',
+    hoja: '<path d="M5 19C3 9 10 4 20 4c0 10-5 17-15 15zM5 19l8-8"/>',
+    local: '<path d="M4 11v9h16v-9M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0M10 20v-5h4v5"/>'
+  };
+  function tono(n) { var k = L.norm(n); return TIENDAS.filter(function (t) { return t[0].test(k); })[0] || [0, '#6a3d7c', '#fff', 'local']; }
+  function pinta(n) { var t = tono(n); return ' style="--t:' + t[1] + ';--s:' + t[2] + '"'; }
+  function svg(d) { return '<svg class="ln" viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; }
+  function insignia(n) { return '<span class="ti"' + pinta(n) + '>' + svg(DIBUJO_T[tono(n)[3]]) + '</span>'; }
+  function mapa(t) { return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(t + ' Bogotá'); }
+  /* Un puesto de mercado: toldo del color de la tienda, letrero y lo que va adentro. */
+  function puesto(n, o) {
+    return '<section class="puesto"' + pinta(n) + (o.caja ? ' data-caja' : '') + '><span class="toldo"></span>' + (o.pct ? '<span class="pct cuelga">' + o.pct + '</span>' : '') + '<div class="letrero">' + insignia(n) + '<h3>' + h(n) + '</h3></div>' + o.cuerpo + '</section>';
+  }
+  function filaCompra(x, c) {
+    var r = x.r, t = '<span><b>' + h(x.nombre) + '</b>, ' + h(L.cantidad(x)) + '</span><b>' + (r ? pesos(r.valor) : '') + '</b>';
+    return '<div class="item">' + (c ? '<label class="tic" for="' + c.id + '"><input type="checkbox" id="' + c.id + '" ' + c.dato + ' data-val="' + (r ? r.valor : 0) + '"' + (c.si ? ' checked' : '') + '>' + t + '</label>' : '<div class="tic">' + t + '</div>') +
+      '<small>' + (r ? (r.d ? '<span class="pct mini">-' + r.d + ' %</span> ' : '') + link(r.u, r.n) + ', ' + pesos(r.p) + (r.e ? ' ' + r.e : '') : 'No lo vi en línea' + (c && c.solo ? ' en ' + h(c.solo) : '') + '. Búscalo en plaza o D1') + (NOTA[x.nombre] ? '. ' + NOTA[x.nombre] : '') + '</small></div>';
+  }
+  /* Un puesto por tienda con lo que se compra ahi. casilla(fila, i) da los datos para marcar; sin ella solo se mira. */
+  function puestos(filas, casilla) {
+    var n = 0;
+    return '<div class="puestos">' + L.porTienda(filas).map(function (g) {
+      var antes = '', cuerpo = g.filas.map(function (x) {
+        var s = x.sec && x.sec !== antes ? '<p class="secc"><b>' + x.sec + '</b>' + mejorAqui(x.sec, g.tienda) + '</p>' : ''; antes = x.sec;
+        return s + filaCompra(x, casilla && casilla(x, n++));
+      }).join('');
+      return puesto(g.tienda || 'Por buscar', { caja: casilla, pct: g.max ? (g.rebajas > 1 ? 'hasta ' : '') + '-' + g.max + ' %' : '', cuerpo:
+        '<p class="cuenta"><span class="cifra suma">' + (g.tienda ? pesos(g.suma) : 'Sin precio') + '</span> <span class="sub"><span class="cuantos">' + g.filas.length + (g.filas.length === 1 ? ' producto' : ' productos') + '</span>' + '</span>' + (g.ahorro >= 50 ? '<span class="ahorro">Con las rebajas ahorras ' + pesos(g.ahorro) + '</span>' : '') + '</p>' + (casilla ? '<div class="barra"><i style="width:0"></i></div>' : '') + cuerpo + (g.tienda ? '<p class="pie">' + link(mapa(g.tienda), 'Ver la sede más cercana') + '</p>' : '') });
+    }).join('') + '</div>';
+  }
+  function mejorAqui(sec, tienda) {
+    var k = L.norm(tienda), md = tienda && L.mejorDia(descuentos().filter(function (d) { return L.norm(d.donde).indexOf(k) >= 0; }), sec, hoy(), S.perfil.tarjetas);
+    return md ? '<br>Mejor día aquí: ' + (md.fecha === hoy() ? 'hoy' : larga(md.fecha)) + ', ' + md.d.pct + ' %. ' + h(md.d.que.split(/[.:]/)[0]) + ' (' + L.estadoDescuento(md.d, hoy()) + ')' : '';
+  }
+  /* Lo que falta comprar cambia al marcar, sin volver a dibujar la pantalla. */
+  function cuentas() {
+    var falta = 0, n = 0, hay = 0;
+    document.querySelectorAll('.puesto[data-caja]').forEach(function (s) {
+      var c = s.querySelectorAll('input[type=checkbox]'), q = 0, v = 0, su = s.querySelector('.suma');
+      c.forEach(function (i) { if (!i.checked) { q++; v += +i.dataset.val || 0; } });
+      s.classList.toggle('lista', !q); su.textContent = !q ? 'Listo' : v ? pesos(v) : 'Sin precio';
+      s.querySelector('.cuantos').textContent = q ? 'por ' + q + (q === 1 ? ' producto' : ' productos') : 'Ya tienes todo lo de aquí';
+      s.querySelector('.barra i').style.width = Math.round((c.length - q) / c.length * 100) + '%'; falta += v; n += q; hay += c.length;
     });
-    t += '</div>' + tarjetasHoy() + '<div class="caja pila"><div class="fila entre"><h3>Gasto de la semana</h3><b>' + pesos(g.semana) + (g.presupuesto ? ' de ' + pesos(g.presupuesto) : '') + '</b></div>' + (g.presupuesto ? barra(g.parte) : '<button class="bt3" data-a="familia">Poner un presupuesto semanal</button>') + '</div>' +
+    if ($('falta')) $('falta').innerHTML = !n && hay ? '<b>Ya tienes todo.</b>' : 'Te falta comprar <b>' + n + (n === 1 ? ' ingrediente' : ' ingredientes') + '</b>, <b>' + pesos(falta) + '</b>. Marca lo que ya tengas.';
+  }
+  function notaPrecios() { var d = S.precios.fecha ? L.dias(S.precios.fecha, hoy()) : 0; return '<p class="sub">El valor es lo que cuesta la cantidad que usas. ' + (S.precios.fecha ? 'Precios vistos en línea el ' + larga(S.precios.fecha) + (d > 7 ? ', hace ' + d + ' días: pueden haber cambiado' : '') + '.' : '') + '</p>'; }
+
+  /* ---------- receta ---------- */
+  function marca(f, m, p) { var d = S.cocina.filter(function (x) { return x.id === f; })[0], k = d && d.m && d.m[m]; return k && k.n === p.nombre ? k : { n: p.nombre, t: {}, p: [] }; }
+  function marcar(f, m, k) { var d = S.cocina.filter(function (x) { return x.id === f; })[0] || { id: f, fecha: f, m: {} }; d.m[m] = k; poner('cocina', d); }
+  function despensa(p) { return p.casa && p.casa.length ? '<p><b>De tu despensa:</b> ' + h(enLista(p.casa).toLowerCase()) + '. No están en la cuenta.</p>' : ''; }
+  function servir(p, votos) {
+    return '<h' + (votos ? 2 : 3) + '>Cómo servirlo</h' + (votos ? 2 : 3) + '><div class="sirve">' + S.perfil.familia.map(function (x) {
+      var v = voto(p.nombre, x.id), yo = L.norm(x.nombre) === 'yo' ? 'me' : 'le';
+      return '<div><p><b>' + h(x.nombre) + '.</b> ' + h(p.aj[x.tipo]) + '</p>' + (votos ? '<small>' + h(metaProteina(x)) + '</small><div class="fila"><button class="ch" data-a="voto" data-p="' + h(x.id) + '" data-v="1" aria-pressed="' + (v > 0) + '">' + mayus(yo) + ' gustó</button><button class="ch" data-a="voto" data-p="' + h(x.id) + '" data-v="-1" aria-pressed="' + (v < 0) + '">No ' + yo + ' gustó</button></div>' : '') + '</div>';
+    }).join('') + '</div>';
+  }
+  function receta(p, f, m) {
+    var k = marca(f, m, p), ya = menu(L.lunes(f)).compra, c = L.costoPlato(p, S.precios, hoy(), modoT), l = L.listaPasos(p.pasos), hayReloj = false;
+    var modos = [''].concat(L.resumenTiendas(S.precios.ofertas).map(function (x) { return x.t; }));
+    return '<div class="receta"><div class="pila"><h2>Ingredientes</h2>' + niveles(p.nivel) + '<p id="falta" aria-live="polite"></p><div class="modos" role="group" aria-label="Dónde comprar">' + modos.map(function (t) {
+      var y = L.costoPlato(p, S.precios, hoy(), t);
+      return '<button data-a="modo" data-v="' + h(t) + '" aria-pressed="' + (t === modoT) + '"><span>' + (t ? 'Solo ' + h(t) : 'Más barato') + '</span><b>' + pesos(y.total) + '</b>' + (y.faltan ? '<small>sin ' + y.faltan + (y.faltan === 1 ? ' producto' : ' productos') + '</small>' : '') + '</button>';
+    }).join('') + '</div>' + puestos(c.filas, function (x, i) { var q = L.claveIng(x.nombre, x.unidad); return { id: 'r-' + i, dato: 'data-r="' + h(q) + '"', si: q in k.t ? k.t[q] : ya[q], solo: modoT }; }) + despensa(p) + notaPrecios() + '</div>' +
+      '<div class="pila"><div class="tit"><h2>Preparación</h2><b id="pa-n"></b></div>' + (p.antes ? '<p class="caja"><b>Empieza antes.</b> ' + h(p.antes) + '</p>' : '') + (l.length ? '<div class="barra"><i id="pa-b" style="width:0"></i></div><ol class="pasos" id="pa-l">' + l.map(function (t, i) {
+        var min = L.minutosPaso(t); if (min) hayReloj = true;
+        return '<li><button class="paso" data-a="paso" data-v="' + i + '" aria-pressed="' + !!k.p[i] + '"><span class="num">' + (i + 1) + '</span><span>' + h(t) + '</span></button>' + (min || voz ? '<div class="fila util">' + (min ? '<button class="bt2" data-a="reloj" data-v="' + i + '" data-min="' + min + '">Reloj de ' + min + ' min</button>' : '') + (voz ? '<button class="bt3 oir" data-a="oir" data-v="' + i + '">Escuchar</button>' : '') + '</div>' : '') + '</li>';
+      }).join('') + '</ol><p class="sub">Toca cada paso cuando lo termines.' + (hayReloj ? ' El reloj suena si dejas esta página abierta.' : '') + '</p>' : '<p>Este plato no trae pasos. Pídeselos al chef.</p>') + servir(p, true) + (f > hoy() ? '' : '<button class="bt" data-a="comimos" data-m="' + m + '">' + (S.comidas.some(function (c) { return c.fecha === f && c.momento === m; }) ? 'Editar lo anotado' : 'Anotar que lo comimos') + '</button>') + '</div></div>';
+  }
+  /* Marca el paso en que van y el avance, sin volver a dibujar la pantalla. */
+  function pasosAl(mover) {
+    var o = $('pa-l'); if (!o) return;
+    var li = [].slice.call(o.children), k = marca(dia(), mom, menuDia(dia())[mom]), n = 0, act = -1;
+    li.forEach(function (e, i) { var si = !!k.p[i]; if (si) n++; else if (act < 0) act = i; e.classList.toggle('hecho', si); e.firstChild.setAttribute('aria-pressed', si); });
+    li.forEach(function (e, i) { e.classList.toggle('actual', i === act); });
+    $('pa-n').textContent = act < 0 ? 'Listo, a servir' : n ? 'Paso ' + (act + 1) + ' de ' + li.length : li.length + ' pasos';
+    $('pa-b').style.width = Math.round(n / li.length * 100) + '%';
+    if (mover && act >= 0) li[act].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  /* Relojes de cocina: suenan solo con la pagina abierta. */
+  function llave(n) { return dia() + '|' + mom + '|' + n; }
+  function sonar() {
+    try { [0, 0.35, 0.7].forEach(function (s) { var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + s; o.frequency.value = 880; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28); o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.3); }); } catch (e) { /* sin sonido */ }
+    try { navigator.vibrate([250, 120, 250]); } catch (e) { /* sin vibracion */ }
+  }
+  function tictac() {
+    var hay = false, ya = Date.now();
+    Object.keys(relojes).forEach(function (k) { var r = relojes[k]; if (r.fin > ya) hay = true; else if (!r.listo) { r.listo = true; sonar(); toast('Se cumplió el tiempo del paso ' + r.paso + '.'); } });
+    document.querySelectorAll('[data-a="reloj"]').forEach(function (b) {
+      var r = relojes[llave(b.dataset.v)], q = r ? Math.max(0, Math.ceil((r.fin - ya) / 1000)) : 0;
+      b.textContent = !r ? 'Reloj de ' + b.dataset.min + ' min' : r.listo ? 'Tiempo cumplido' : Math.floor(q / 60) + ':' + ('0' + q % 60).slice(-2) + ', parar';
+      b.className = 'bt2' + (r ? r.listo ? ' suena' : ' corre' : '');
+    });
+    clearTimeout(tictac.t); if (hay) tictac.t = setTimeout(tictac, 500);
+  }
+
+  var ICONO_M = {
+    desayuno: '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.500a2.500 2.500 0 0 1 0 5H17M8 3v3M12.500 3v3"/>',
+    almuerzo: '<circle cx="12" cy="12" r="5"/><path d="M3 4v5M3 9v11M21 4v16M21 4c-2 1-2.500 4-2.500 7H21"/>',
+    onces: '<path d="M12 8c-3-2-8-1-8 5 0 4 3 8 5.500 8 1 0 1.500-.500 2.500-.500s1.500 .500 2.500 .500C17 21 20 17 20 13c0-6-5-7-8-5zM12 8c0-2 1-4 3-5"/>',
+    comida: '<path d="M3 12h18a9 9 0 0 1-6 8H9a9 9 0 0 1-6-8zM9 8c0-2 1.500-2 1.500-4M14 8c0-2 1.500-2 1.500-4"/>'
+  };
+  V.hoy = function () {
+    var f = dia(), d = menuDia(f), per = S.perfil.familia[quien] || S.perfil.familia[0], p = d[mom], g = L.resumenGasto(S.gastos, hoy(), S.perfil.presupuesto);
+    function anotada(m) { return S.comidas.some(function (c) { return c.fecha === f && c.momento === m; }); }
+    var av = S.perfil.familia.reduce(function (a, x) { return a.concat(L.avisos(x, S.comidas, hoy()).map(function (t) { return [x.nombre, t]; })); }, []);
+    var t = '<header class="banda mango pila"><div class="arriba"><button class="bt2" data-a="dia" data-v="-1" aria-label="Día anterior">‹</button><b>' + (f === hoy() ? 'Hoy, ' : '') + larga(f) + '</b><button class="bt2" data-a="dia" data-v="1" aria-label="Día siguiente">›</button><button class="bt2" data-a="familia">Familia</button></div>' +
+      '<div class="momentos" role="group" aria-label="Comida del día">' + L.MOMENTOS.map(function (m) { var si = anotada(m); return '<button data-a="mom" data-v="' + m + '" aria-pressed="' + (m === mom) + '">' + svg(ICONO_M[m]) + '<span>' + NOMBRE[m] + '</span>' + (si ? '<small>Anotada</small>' : '') + '</button>'; }).join('') + '</div>';
+    if (p) {
+      var c = L.costoPlato(p, S.precios, hoy(), modoT);
+      t += '<div class="heroe"><div class="pila"><h1>' + h(p.nombre) + '</h1><p class="datos">' + (p.min ? '<span><b>' + p.min + ' min</b> en la cocina</span>' : '') + '<span><b>' + textoCosto(c, p) + '</b> para los tres</span></p><div class="fila">' + (f > hoy() ? '' : '<button class="bt" data-a="comimos" data-m="' + mom + '">' + (anotada(mom) ? 'Editar lo anotado' : 'Lo comimos') + '</button>') + '<button class="bt2" data-a="cambiar" data-m="' + mom + '">Cámbialo</button></div></div>' + platoVivo(p, per) + '</div>';
+    } else t += '<h1>' + NOMBRE[mom] + ' por definir</h1><p>No hay un plato base sin alergias para este momento. Pídele uno al chef.</p><button class="bt" data-a="ir" data-v="chef">Hablar con el chef</button>';
+    t += '</header>' + avisoNube();
+    if (av.length) t += '<section class="banda pila">' + av.map(function (x) { return '<div class="' + (/poco en|Bajó/.test(x[1]) ? 'aviso' : 'caja') + '"><b>' + h(x[0]) + '.</b> ' + h(x[1]) + '</div>'; }).join('') + '</section>';
+    if (p) t += '<section class="banda">' + receta(p, f, mom) + '</section>';
+    var man = menuDia(L.sumar(f, 1)), rem = L.MOMENTOS.map(function (m) { return man[m]; }).filter(function (x) { return x && /noche/.test(x.antes || ''); });
+    return t + '<section class="banda pila">' + rem.map(function (x) { return '<div class="caja"><h3>Para mañana</h3><p>' + h(x.antes) + ' Es para ' + h(x.nombre.charAt(0).toLowerCase() + x.nombre.slice(1)) + '.</p></div>'; }).join('') + partido(f) + tarjetasHoy() +
+      '<div class="caja pila"><div class="fila entre"><h3>Gasto de la semana</h3><b>' + pesos(g.semana) + (g.presupuesto ? ' de ' + pesos(g.presupuesto) : '') + '</b></div>' + (g.presupuesto ? barra(g.parte) : '<button class="bt3" data-a="familia">Poner un presupuesto semanal</button>') + '</div>' +
       '<p class="sub">Los niveles de grasa, sal y azúcar son estimados. El chef orienta la comida, no reemplaza al médico ni al nutricionista.</p>' + guias() + '</section>';
-    return t;
   };
   var GUIAS = [
     ['OMS', 'https://www.who.int/es/news-room/fact-sheets/detail/healthy-diet', 'menos de 5 g de sal al día y azúcares libres por debajo del 10 % de la energía.'],
@@ -224,7 +361,7 @@
   function mapas() { return '<p class="sub">Para que la compra quede a menos de una hora, mira la sede más cercana en el mapa: ' + ['Jumbo', 'Olímpica'].map(function (t) { return link('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(t + ' Bogotá'), t); }).join(', ') + '.</p>'; }
   function cortes() {
     var l = L.mejoresCortes(S.precios.ofertas); if (!l.length) return '';
-    return '<div class="caja"><h2>El kilo más barato para asar</h2>' + l.map(function (x) { return '<div class="ing"><b>' + h(x.corte) + '</b><b>' + pesos(x.o.k) + '</b><small style="grid-column:1/-1">' + link(x.o.u, x.o.t + ': ' + x.o.n) + (x.o.d ? ' (-' + x.o.d + ' %)' : ', sin rebaja') + '</small></div>'; }).join('') + mapas() + '</div>';
+    return '<div class="caja"><h2>El kilo más barato para asar</h2>' + l.map(function (x) { return '<div class="renglon">' + insignia(x.o.t) + '<span><b>' + h(x.corte) + '</b><br><small>' + link(x.o.u, x.o.t + ': ' + x.o.n) + (x.o.d ? '' : ', sin rebaja') + '</small></span><span class="der"><b class="precio">' + pesos(x.o.k) + '</b>' + (x.o.d ? '<span class="pct mini">-' + x.o.d + ' %</span>' : '') + '</span></div>'; }).join('') + mapas() + '</div>';
   }
   function textoCosto(c, x) { return c.total ? pesos(c.total) + (c.faltan ? ' o más' : '') : (x.costo ? 'aprox. ' + pesos(x.costo) : 'sin precio'); }
   function barra(p) { return '<div class="barra"><i style="width:' + Math.min(100, Math.round(p * 100)) + '%"></i></div>'; }
@@ -232,8 +369,8 @@
   function tarjetasHoy() {
     var asado = L.mejoresCortes(S.precios.ofertas); asado = ['res', 'cerdo', 'pollo'].map(function (a) { return asado.filter(function (x) { return x.a === a; }).sort(function (x, y) { return x.o.k - y.o.k; })[0]; }).filter(Boolean);
     var l = descuentos(), a = L.descuentosDe(l, hoy(), hoy()).slice(0, 3), b = L.descuentosDe(l, L.sumar(hoy(), 1), hoy()).slice(0, 3);
-    function f(t, x) { return '<div class="pila"><h3>' + t + '</h3>' + (x.length ? x.map(function (d) { return '<p><b>' + h(d.donde) + (d.pct ? ' ' + d.pct + ' %' : '') + '.</b> ' + h(d.que) + (d.tarjeta ? '. Con ' + h(d.tarjeta) : '') + '. <span class="sub">' + mayus(L.estadoDescuento(d, hoy())) + '</span></p>'; }).join('') : '<p class="sub">Sin descuento fijo conocido.</p>') + '</div>'; }
-    return '<div class="caja pila"><h2>Dónde conviene comprar</h2><div class="dos">' + f('Hoy', a) + f('Mañana', b) + '</div>' + (asado.length ? '<div><h3>Para asar, el kilo más barato</h3>' + asado.map(function (x) { return '<p><b>' + h(x.corte) + ', ' + pesos(x.o.k) + '</b> en ' + link(x.o.u, x.o.t) + (x.o.d ? ' (-' + x.o.d + ' %)' : '') + '</p>'; }).join('') + '</div>' : '') + '<button class="bt2" data-a="ver-asar">Ver todas las carnes de asar</button></div>';
+    function f(t, x) { return '<div><h3>' + t + '</h3>' + (x.length ? x.map(function (d) { return '<div class="renglon">' + insignia(d.donde) + '<span><b>' + h(d.donde) + '</b><br>' + h(d.que) + (d.tarjeta ? '. Con ' + h(d.tarjeta) : '') + '. <span class="sub">' + mayus(L.estadoDescuento(d, hoy())) + '</span></span>' + (d.pct ? '<span class="pct">' + d.pct + ' %</span>' : '') + '</div>'; }).join('') : '<p class="sub">Sin descuento fijo conocido.</p>') + '</div>'; }
+    return '<div class="caja pila"><h2>Dónde conviene comprar</h2><div class="dos una">' + f('Hoy', a) + f('Mañana', b) + '</div>' + (asado.length ? '<div><h3>Para asar, el kilo más barato</h3>' + asado.map(function (x) { return '<div class="renglon">' + insignia(x.o.t) + '<span><b>' + h(x.corte) + '</b><br><small>' + link(x.o.u, x.o.t + ': ' + x.o.n) + '</small></span><span class="der"><b class="precio">' + pesos(x.o.k) + '</b>' + (x.o.d ? '<span class="pct mini">-' + x.o.d + ' %</span>' : '') + '</span></div>'; }).join('') + '</div>' : '') + '<button class="bt2" data-a="ver-asar">Ver todas las carnes de asar</button></div>';
   }
 
   var pestSem = 'semana', ORDEN = ['res', 'cerdo', 'pollo'];
@@ -241,7 +378,8 @@
     var o = S.platos.slice().sort(function (a, b) { return (b.asar === true) - (a.asar === true) || (a.asar ? ORDEN.indexOf(a.prot) - ORDEN.indexOf(b.prot) : 0) || L.MOMENTOS.indexOf(a.momento) - L.MOMENTOS.indexOf(b.momento); }), antes = '';
     return cabeza('Todas las comidas', o.length + ' recetas para los tres, con ingredientes, tienda y precio', segSem()) + '<section class="banda">' + o.map(function (p) {
       var g = p.asar ? 'Carnes de asar' : NOMBRE[p.momento], c = L.costoPlato(p, S.precios, hoy()), no = L.choques(p, S.perfil.familia)[0], t = g !== antes ? '<h2 style="margin-top:22px">' + g + '</h2>' : ''; antes = g;
-      return t + '<details class="comida" style="display:block"><summary class="fila entre" style="cursor:pointer;min-height:44px"><b style="flex:1">' + h(p.nombre) + '</b><b>' + textoCosto(c, p) + '</b></summary>' + (no ? '<p class="aviso">No usar: contiene ' + h(no.halla) + ', prohibido para ' + h(no.persona) + '.</p>' : '') + tablaIng(p) + '<button class="bt2" data-a="receta" data-i="' + h(p.id) + '">Ver porciones y preparación</button></details>';
+      return t + '<details class="comida"><summary><b>' + h(p.nombre) + '</b><b>' + textoCosto(c, p) + '</b></summary>' + (no ? '<p class="aviso">No usar: contiene ' + h(no.halla) + ', prohibido para ' + h(no.persona) + '.</p>' : '<button class="bt" data-a="poner-hoy" data-i="' + h(p.id) + '">Poner en el menú de ' + (dia() === hoy() ? 'hoy' : larga(dia())) + '</button>') +
+        '<div class="receta"><div class="pila"><h3>Ingredientes</h3>' + niveles(p.nivel) + puestos(c.filas) + despensa(p) + '</div><div class="pila"><h3>Preparación, ' + p.min + ' minutos</h3>' + (p.antes ? '<p><b>Empieza antes.</b> ' + h(p.antes) + '</p>' : '') + '<ol class="simple">' + L.listaPasos(p.pasos).map(function (x) { return '<li>' + h(x) + '</li>'; }).join('') + '</ol>' + servir(p) + '</div></div></details>';
     }).join('') + '</section>';
   }
   function segSem() { return seg('pest-sem', [['semana', 'Esta semana'], ['todas', 'Todas las comidas']], pestSem); }
@@ -253,36 +391,33 @@
       segSem() + '<div class="fila entre"><button class="bt2" data-a="sem" data-v="-7">‹ Anterior</button><button class="bt2" data-a="sem" data-v="7">Siguiente ›</button></div><div><span class="cifra">' + pesos(costo) + '</span> <span class="sub">en ingredientes para los tres' + (pre ? ', de ' + pesos(pre) + ' de presupuesto' : '') + (faltan ? '. Hay ingredientes sin precio en línea' : '') + '</span></div>' + (pre ? barra(costo / pre) : '') + (pre && costo > pre ? '<p><b>Se pasa por ' + pesos(costo - pre) + '.</b> Cambia un plato caro: el pollo, el huevo y los granos cuestan menos.</p>' : '') +
       (muestra ? '<div class="fila"><button class="bt" data-a="armar"' + (tarea ? ' disabled' : '') + '>' + (tarea || 'Que el chef arme la semana') + '</button>' + (tarea ? '<button class="bt3" data-a="parar">Parar</button>' : '') + '</div>' : ''));
     var roj = L.contarRojas(m.dias);
-    t += '<section class="banda"><p class="' + (roj > L.TOPE_ROJA ? 'aviso' : 'sub') + '">Carne roja esta semana, contando res y cerdo: ' + roj + (roj === 1 ? ' comida' : ' comidas') + '. Lo recomendado es máximo ' + L.TOPE_ROJA + '.' + (roj > L.TOPE_ROJA ? ' Cambia una por pollo, pescado o granos.' : '') + '</p>' + m.dias.map(function (d) {
-      return '<div class="dia"><h2>' + mayus(larga(d.fecha)) + (d.fecha === hoy() ? ', hoy' : '') + '</h2>' + L.MOMENTOS.map(function (k) { return d[k] ? '<button data-a="plato" data-m="' + k + '" data-f="' + d.fecha + '"><span class="sub">' + NOMBRE[k] + '</span><span>' + h(d[k].nombre) + '</span></button>' : ''; }).join('') + '</div>';
-    }).join('') + '</section><section class="banda pila"><h2>Lista de mercado</h2>';
-    L.listaMercado(m).forEach(function (s) {
-      var md = L.mejorDia(descuentos(), s.seccion, hoy(), S.perfil.tarjetas);
-      t += '<div class="caja"><h3>' + s.seccion + '</h3>' + (md ? '<p class="sub">Mejor día: ' + larga(md.fecha) + ' en ' + h(md.d.donde) + ', ' + md.d.pct + ' % (' + L.estadoDescuento(md.d, hoy()) + ')</p>' : '') +
-        s.items.map(function (x, i) {
-          var c = L.precioIng([x.nombre, x.cant, x.unidad], S.precios, hoy()), k = 'c-' + s.seccion.slice(0, 3) + i;
-          return '<label class="tic" for="' + k + '"><input type="checkbox" id="' + k + '" data-c="' + h(x.clave) + '"' + (m.compra[x.clave] ? ' checked' : '') + '><span>' + h(x.nombre) + ', ' + h(L.cantidad(x)) + '<br><small>' + (c ? h(c.tienda) : 'Sin precio en línea') + '</small></span><b>' + (c ? pesos(c.valor) : '') + '</b></label>';
-        }).join('') + '</div>';
-    });
-    return t + '<button class="bt2" data-a="copiar">Copiar la lista</button></section>';
+    t += '<section class="banda"><p class="' + (roj > L.TOPE_ROJA ? 'aviso' : 'sub') + '">Carne roja esta semana, contando res y cerdo: ' + roj + (roj === 1 ? ' comida' : ' comidas') + '. Lo recomendado es máximo ' + L.TOPE_ROJA + '.' + (roj > L.TOPE_ROJA ? ' Cambia una por pollo, pescado o granos.' : '') + ' Toca un plato para ver su receta.</p><div class="dias-sem">' + m.dias.map(function (d) {
+      return '<div class="dia' + (d.fecha === hoy() ? ' es-hoy' : '') + '"><h2>' + mayus(larga(d.fecha)) + (d.fecha === hoy() ? ', hoy' : '') + '</h2>' + L.MOMENTOS.map(function (k) { return d[k] ? '<button data-a="plato" data-m="' + k + '" data-f="' + d.fecha + '">' + svg(ICONO_M[k]) + '<span><small>' + NOMBRE[k] + '</small>' + h(d[k].nombre) + '</span><b>' + textoCosto(L.costoPlato(d[k], S.precios, hoy()), d[k]) + '</b></button>' : ''; }).join('') + '</div>';
+    }).join('') + '</div></section><section class="banda pila"><h2>Lista de mercado por tienda</h2>' + (porComer(m).length < 7 ? '<p>Para las comidas de hoy al domingo.</p>' : '') + '<p id="falta" aria-live="polite"></p>' +
+      puestos(filasMercado(m), function (x, i) { return { id: 'c-' + i, dato: 'data-c="' + h(x.clave) + '"', si: m.compra[x.clave] }; }) + '<button class="bt2" data-a="copiar">Copiar la lista</button></section>';
+    return t;
   };
-
+  /* En la semana que corre solo cuenta de hoy en adelante: lo de los dias pasados ya no hay que comprarlo. */
+  function porComer(m) { var l = m.dias.filter(function (d) { return d.fecha >= hoy(); }); return l.length ? l : m.dias; }
+  function filasMercado(m) {
+    var l = []; L.listaMercado({ dias: porComer(m) }).forEach(function (s) { s.items.forEach(function (x) { l.push({ nombre: x.nombre, cant: x.cant, unidad: x.unidad, clave: x.clave, sec: s.seccion, r: L.precioIng([x.nombre, x.cant, x.unidad], S.precios, hoy()) }); }); });
+    return l;
+  }
   V.ofertas = function () {
     var t = cabeza('Ofertas', '', seg('pest', [['productos', 'Productos'], ['dias', 'Por día'], ['web', 'Buscar cerca']], pestOf));
     if (pestOf === 'productos') {
       var cats = ['Todas', 'Carnes de asar', 'Carnes y pollo', 'Pescado', 'Frutas y verduras', 'Lácteos y huevos', 'Despensa', 'Panadería', 'Congelados y listos', 'Bebidas', 'Pasabocas'];
-      var ts = ['Todas'].concat(S.precios.ofertas.map(function (o) { return o.t; }).filter(function (x, i, a) { return a.indexOf(x) === i; }));
-      t += '<section class="banda pila"><p>Precios publicados en las tiendas en línea el ' + (S.precios.fecha ? larga(S.precios.fecha) : 'día de la consulta') + '. Pueden cambiar o variar en tu tienda: abre el enlace antes de comprar.</p>' +
-        '<label for="of-q">Buscar producto<input id="of-q" type="search" value="' + h(filtro.q) + '" placeholder="churrasco, arroz, papaya"></label>' + seg('cat', cats.map(function (c) { return [c, c]; }), filtro.cat) + (filtro.cat === 'Carnes de asar' ? seg('animal', [['todas', 'Todas'], ['res', 'Res'], ['pollo', 'Pollo'], ['cerdo', 'Cerdo']], filtro.a) + cortes() : '') +
-        '<div class="dos"><label for="of-t">Tienda<select id="of-t">' + ts.map(function (x) { return '<option' + (x === filtro.tienda ? ' selected' : '') + '>' + h(x) + '</option>'; }).join('') + '</select></label><label for="of-o">Ordenar<select id="of-o"><option value="pct">Mayor descuento</option><option value="kilo"' + (filtro.orden === 'kilo' ? ' selected' : '') + '>Menor precio por kilo</option><option value="precio"' + (filtro.orden === 'precio' ? ' selected' : '') + '>Menor precio</option></select></label></div><div id="of-l" class="pila">' + listaOfertas() + '</div></section>';
+      t += '<section class="banda pila"><p>Toca una tienda para ver solo sus productos. Son precios publicados en línea el ' + (S.precios.fecha ? larga(S.precios.fecha) : 'día de la consulta') + ': abre el enlace antes de comprar.</p><div class="dos">' + L.resumenTiendas(S.precios.ofertas).map(function (x) {
+        return '<button class="puesto" data-a="tienda" data-v="' + h(x.t) + '" aria-pressed="' + (filtro.tienda === x.t) + '"' + pinta(x.t) + '><span class="toldo"></span><span class="letrero">' + insignia(x.t) + '<b>' + h(x.t) + '</b></span><span class="cuenta"><span class="cifra">hasta -' + x.max + ' %</span><span class="sub">' + x.n + ' productos con rebaja</span></span></button>';
+      }).join('') + '</div><label for="of-q">Buscar producto<input id="of-q" type="search" value="' + h(filtro.q) + '" placeholder="churrasco, arroz, papaya"></label>' + seg('cat', cats.map(function (c) { return [c, c]; }), filtro.cat) + (filtro.cat === 'Carnes de asar' ? seg('animal', [['todas', 'Todas'], ['res', 'Res'], ['pollo', 'Pollo'], ['cerdo', 'Cerdo']], filtro.a) + cortes() : '') +
+        '<label for="of-o">Ordenar<select id="of-o"><option value="pct">Mayor descuento</option><option value="kilo"' + (filtro.orden === 'kilo' ? ' selected' : '') + '>Menor precio por kilo</option><option value="precio"' + (filtro.orden === 'precio' ? ' selected' : '') + '>Menor precio</option></select></label><div id="of-l" class="pila">' + listaOfertas() + '</div></section>';
     } else if (pestOf === 'dias') {
-      var l = descuentos();
-      t += '<section class="banda pila"><p>«Confirmado» tiene fuente con vigencia escrita, o lo confirmaste tú. Lo demás hay que verificarlo en la tienda.</p><button class="bt2" data-a="desc-nuevo">Agregar un descuento</button>';
-      for (var i = 0; i < 7; i++) {
-        var f = L.sumar(hoy(), i), x = L.descuentosDe(l, f, hoy());
-        t += '<div class="dia"><h2>' + (i === 0 ? 'Hoy, ' : i === 1 ? 'Mañana, ' : '') + (i < 2 ? larga(f) : mayus(larga(f))) + '</h2>' + (x.length ? '<div class="auto">' + x.map(tarjetaDesc).join('') + '</div>' : '<p class="sub">Sin descuento fijo conocido.</p>') + '</div>';
-      }
-      t += '<p class="sub">D1 y Ara no publican un día fijo que haya podido comprobar.</p></section>';
+      t += '<section class="banda pila"><p>Toca un día en cada tienda para ver qué rebaja hay. «Confirmado» tiene fuente con vigencia escrita, o lo confirmaste tú. Lo demás hay que verificarlo en la tienda.</p><button class="bt2" data-a="desc-nuevo">Agregar un descuento</button><div class="puestos ancho">' + L.semanaTiendas(descuentos(), hoy()).map(function (x) {
+        var k = L.norm(x.donde), i = diaT[k] != null && x.dias[diaT[k]].l.length ? diaT[k] : x.dias.findIndex(function (y) { return y.l.length; }), s = x.dias[i];
+        return puesto(x.donde, { pct: s.max ? s.max + ' %' : '', cuerpo: '<div class="dias7">' + x.dias.map(function (y, n) {
+          var w = L.dia(y.f); return '<button data-a="dia7" data-d="' + h(k) + '" data-v="' + n + '" aria-pressed="' + (n === i) + '"' + (y.l.length ? '' : ' disabled') + ' aria-label="' + larga(y.f) + (y.l.length ? y.max ? ', ' + y.max + ' %' : ', hay venta' : ', sin descuento conocido') + '"><small>' + (n ? mayus(DIAS[w]).slice(0, 2) : 'Hoy') + '</small><b>' + (y.l.length ? y.max ? y.max + ' %' : 'Sí' : '') + '</b></button>';
+        }).join('') + '</div><p class="secc"><b>' + (i === 0 ? 'Hoy, ' : i === 1 ? 'Mañana, ' : '') + (i < 2 ? larga(s.f) : mayus(larga(s.f))) + '</b></p>' + s.l.map(function (d) { return fichaDesc(d, s.l.length > 1); }).join('') + '<p class="pie">' + link(mapa(x.donde), 'Ver la sede más cercana') + '</p>' });
+      }).join('') + '</div><p class="sub">D1 y Ara no publican un día fijo que haya podido comprobar.</p></section>';
     } else {
       var u = S.perfil.busqueda || {};
       t += '<section class="banda pila"><p>El chef busca en la web promociones vigentes en ' + h(S.perfil.zona || 'Bogotá') + '. Solo envía esa zona, nunca nombres ni datos de salud. Usa tu cupo de Claude.</p>' + (S.perfil.zona ? '' : '<button class="bt3" data-a="familia">Escribir mi barrio o localidad</button>') +
@@ -291,22 +426,22 @@
           return '<div class="caja pila"><h3>' + x[1] + '</h3>' + (x[2] ? '<p>' + x[2] + '</p>' : '') + '<small>' + (d == null ? 'Sin buscar todavía' : d > 7 ? 'Última búsqueda hace ' + d + ' días. Conviene actualizar' : d ? 'Buscado hace ' + d + (d > 1 ? ' días' : ' día') : 'Buscado hoy') + '</small><button class="bt" data-a="buscar" data-v="' + x[0] + '"' + (tarea ? ' disabled' : '') + '>Buscar</button></div>';
         }).join('') + '</div>' + (tarea ? '<p role="status">' + h(tarea) + ' <button class="bt3" data-a="parar">Parar</button></p>' : '') : '<div class="caja">La búsqueda web no está disponible en esta vista.</div>');
       var w = S.descuentos.filter(function (d) { return /^w-/.test(d.id) && d.que && !d.oculto && L.estadoDescuento(d, hoy()) !== 'vencido'; });
-      if (w.length) t += '<h2>Encontrado</h2><div class="auto">' + w.map(tarjetaDesc).join('') + '</div>';
+      if (w.length) t += '<h2>Encontrado</h2><div class="puestos ancho">' + w.map(function (d) { return puesto(d.donde, { pct: d.pct ? d.pct + ' %' : '', cuerpo: fichaDesc(d) }); }).join('') + '</div>';
       t += '</section>';
     }
     return t;
   };
-  function tarjetaDesc(d) {
+  function fichaDesc(d, conPct) {
     var e = L.estadoDescuento(d, hoy());
-    return '<div class="oferta"><div class="fila entre"><h3>' + h(d.donde) + '</h3>' + (d.pct ? '<span class="pct">' + d.pct + ' %</span>' : '') + '</div><p>' + h(d.que) + '</p>' + (d.tarjeta ? '<p><b>Con ' + h(d.tarjeta) + '</b></p>' : '') + (/^w-/.test(d.id) ? '<small>' + (d.dias.length ? d.dias.map(function (x) { return mayus(DIAS[x]); }).join(', ') : 'Sin día fijo') + (d.hasta ? ', hasta el ' + larga(d.hasta) : '') + (d.nota ? '. ' + h(d.nota) : '') + '</small>' + (d.domicilio ? '<small>Llevan a domicilio</small>' : '') + (d.min ? '<small>A unos ' + d.min + ' minutos en transporte público, tiempo estimado</small>' : '') : '') +
+    return '<div class="item"><p>' + (conPct && d.pct ? '<span class="pct mini">' + d.pct + ' %</span> ' : '') + h(d.que) + (d.tarjeta ? '. <b>Con ' + h(d.tarjeta) + '</b>' : '') + '</p>' + (/^w-/.test(d.id) ? '<small>' + (d.dias.length ? d.dias.map(function (x) { return mayus(DIAS[x]); }).join(', ') : 'Sin día fijo') + (d.hasta ? ', hasta el ' + larga(d.hasta) : '') + (d.nota ? '. ' + h(d.nota) : '') + '</small>' + (d.domicilio ? '<small>Llevan a domicilio</small>' : '') + (d.min ? '<small>A unos ' + d.min + ' minutos en transporte público, tiempo estimado</small>' : '') : '') +
       '<span class="est ' + (e === 'confirmado' ? 'n1' : 'n2') + '">' + mayus(e) + '</span><small>' + link(d.url, d.fuente || (d.visto ? 'Fuente, vista el ' + larga(d.visto) : 'Agregado por ti')) + '</small><div class="fila">' + (e === 'confirmado' ? '' : '<button class="bt3" data-a="desc-si" data-i="' + h(d.id) + '">Sí funciona</button>') + '<button class="bt3" data-a="desc-no" data-i="' + h(d.id) + '">Quitar</button></div></div>';
   }
   function listaOfertas() {
     var q = L.norm(filtro.q), asar = filtro.cat === 'Carnes de asar', l = S.precios.ofertas.filter(function (o) { return (filtro.cat === 'Todas' || o.cat === filtro.cat) && (asar || q || o.d > 0) && (!asar || filtro.a === 'todas' || o.a === filtro.a) && (filtro.tienda === 'Todas' || o.t === filtro.tienda) && (!q || q.split(' ').every(function (w) { return L.norm(o.n).indexOf(w) >= 0; })); });
     l.sort(function (a, b) { return filtro.orden === 'precio' ? a.p - b.p : filtro.orden === 'kilo' ? (a.k || 1e9) - (b.k || 1e9) : (filtro.cat === 'Todas' && !q ? (b.cat === 'Carnes de asar') - (a.cat === 'Carnes de asar') : 0) || b.d - a.d; });
-    if (!l.length) return '<div class="caja">No hay ofertas con ese filtro.</div>';
-    return '<b>' + l.length + (l.length === 1 ? ' producto' : ' productos') + '</b><div class="auto">' + l.slice(0, filtro.n).map(function (o) {
-      return '<a class="oferta" href="' + h(L.urlSegura(o.u)) + '" target="_blank" rel="noopener"><span class="fila entre"><small>' + h(o.t) + '</small>' + (o.d ? '<span class="pct">-' + o.d + ' %</span>' : '<small>Sin rebaja</small>') + '</span><h3>' + h(o.n) + '</h3><span><span class="precio">' + pesos(o.p) + '</span>' + (o.d ? ' <s>' + pesos(o.l) + '</s>' : '') + '</span>' + (o.e ? '<small>Precio por kilo</small>' : o.k ? '<small>' + pesos(o.k) + ' por kilo</small>' : '') + (o.w != null ? '<small class="est n2">Rebaja de los ' + DIAS[o.w] + '</small>' : '') + (/marinad|\bmdo\b/i.test(o.n) ? '<small class="est n2">Marinado: suele traer sal</small>' : '') + '</a>';
+    if (!l.length) return '<div class="caja">No hay ofertas con ese filtro' + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '.</div>';
+    return '<b>' + l.length + (l.length === 1 ? ' producto' : ' productos') + (filtro.tienda === 'Todas' ? '' : ' en ' + h(filtro.tienda)) + '</b><div class="auto">' + l.slice(0, filtro.n).map(function (o) {
+      return '<a class="oferta" href="' + h(L.urlSegura(o.u)) + '" target="_blank" rel="noopener"><span class="fila entre"><span class="marca">' + insignia(o.t) + '<b>' + h(o.t) + '</b></span>' + (o.d ? '<span class="pct">-' + o.d + ' %</span>' : '<small>Sin rebaja</small>') + '</span><h3>' + h(o.n) + '</h3><span><span class="precio">' + pesos(o.p) + '</span>' + (o.d ? ' <s>' + pesos(o.l) + '</s>' : '') + '</span>' + (o.e ? '<small>Precio por kilo</small>' : o.k ? '<small>' + pesos(o.k) + ' por kilo</small>' : '') + (o.w != null ? '<small class="est n2">Rebaja de los ' + DIAS[o.w] + '</small>' : '') + (/marinad|\bmdo\b/i.test(o.n) ? '<small class="est n2">Marinado: suele traer sal</small>' : '') + '</a>';
     }).join('') + '</div>' + (l.length > filtro.n ? '<button class="bt2" data-a="mas">Ver más</button>' : '');
   }
 
@@ -348,20 +483,27 @@
     if (x.rol === 'user') return '<div class="msj yo">' + h(x.texto) + '</div>';
     return '<div class="msj el">' + h(x.texto) + '</div>' + (x.alerta ? '<div class="aviso">' + h(x.alerta) + '</div>' : '') + (x.fichas || []).map(function (f, j) {
       var b = f.hecho ? '<span class="est n1">Guardado</span>' : '<button class="bt" data-a="ficha" data-i="' + i + '" data-j="' + j + '">';
-      if (f.clase === 'plato') return '<div class="caja pila"><span class="momento">' + NOMBRE[f.momento] + ', ' + larga(f.fecha) + '</span><h3>' + h(f.plato.nombre) + '</h3>' + niveles(f.plato.nivel) + tablaIng(f.plato) + '<div>' + b + (f.hecho ? '' : 'Poner en el menú</button>') + '</div></div>';
+      if (f.clase === 'plato') return '<div class="caja pila"><span class="momento">' + NOMBRE[f.momento] + ', ' + larga(f.fecha) + '</span><h3>' + h(f.plato.nombre) + '</h3>' + niveles(f.plato.nivel) + puestos(L.costoPlato(f.plato, S.precios, hoy()).filas) + '<div class="fila">' + b + (f.hecho ? '<button class="bt3" data-a="plato" data-m="' + f.momento + '" data-f="' + f.fecha + '">Ver la receta</button>' : 'Poner en el menú</button>') + '</div></div>';
       if (f.clase === 'gasto') return '<div class="caja pila"><h3>' + pesos(f.valor) + ' en ' + h(f.donde) + '</h3><div>' + b + (f.hecho ? '' : 'Anotar gasto</button>') + '</div></div>';
       return '<div class="caja pila"><h3>' + h((pers(f.persona) || {}).nombre) + (f.voto > 0 ? ': le gusta ' : ': no le gusta ') + h(f.plato) + '</h3><div>' + b + (f.hecho ? '' : 'Recordarlo</button>') + '</div></div>';
     }).join('') + (voz ? '<button class="bt3" data-a="leer" data-i="' + i + '">Escuchar</button>' : '');
   }
 
+  /* Vuelve a dibujar la vista y devuelve el foco al mismo control. */
+  function mismo(e) {
+    if (!e || !$('app').contains(e)) return '';
+    if (e.id) return '#' + CSS.escape(e.id);
+    return e.dataset.a ? '[data-a="' + e.dataset.a + '"]' + ['v', 'm', 'p', 'i', 'd', 'j'].map(function (k) { return e.dataset[k] == null ? '' : '[data-' + k + '="' + CSS.escape(e.dataset[k]) + '"]'; }).join('') : '';
+  }
   function pintar() {
     if (!S.platos.length) return;
-    var act = document.activeElement, foco = act && act.id && $('app').contains(act) ? act.id : '', pos = foco && act.selectionStart;
+    var act = document.activeElement, foco = mismo(act), pos = foco && act.selectionStart, e;
     if ($('chat-t')) chat.borrador = $('chat-t').value;
     $('app').innerHTML = V[vista]();
     document.querySelectorAll('.seg').forEach(function (s) { var b = s.querySelector('[aria-pressed="true"]'); if (b && b.offsetLeft + b.offsetWidth > s.offsetLeft + s.clientWidth) s.scrollLeft = b.offsetLeft - s.offsetLeft - 16; });
     document.querySelectorAll('nav button').forEach(function (b) { if (b.dataset.v === vista) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    if (foco && $(foco)) { $(foco).focus({ preventScroll: true }); try { if (pos != null) $(foco).setSelectionRange(pos, pos); } catch (e) { /* no aplica */ } }
+    cuentas(); pasosAl(); tictac();
+    if (foco && (e = $('app').querySelector(foco))) { e.focus({ preventScroll: true }); try { if (pos != null) e.setSelectionRange(pos, pos); } catch (x) { /* no aplica */ } }
   }
   function ir(v) { if (!V[v]) v = 'hoy'; vista = v; if (location.hash !== '#' + v) try { history.replaceState(null, '', '#' + v); } catch (e) { /* sin historial */ } pintar(); scrollTo(0, 0); }
 
@@ -376,20 +518,7 @@
   function opcion(i, t, v, l) { return '<label for="' + i + '">' + t + '<select id="' + i + '">' + l.map(function (x) { return '<option value="' + h(x[0]) + '"' + (String(x[0]) === String(v) ? ' selected' : '') + '>' + h(x[1]) + '</option>'; }).join('') + '</select></label>'; }
   function titulo(t) { return '<div class="tit"><h2 id="dlg-t">' + h(t) + '</h2><button type="button" class="bt3" data-a="cerrar">Cerrar</button></div>'; }
   var NOTA = { 'Yogur natural sin azúcar': 'Confirma en la etiqueta que no tenga azúcar añadida.', 'Carne molida magra': 'Escoge la que diga menos grasa en la etiqueta.', 'Pechuga de pollo': 'Que no sea marinada: suele traer sal.', 'Contramuslo de pollo sin piel': 'Que no sea marinado: suele traer sal.' };
-  function tablaIng(p) {
-    var c = L.costoPlato(p, S.precios, hoy());
-    return '<div>' + c.filas.map(function (x) {
-      return '<div class="ing"><span><b>' + h(x.nombre) + '</b>, ' + h(L.cantidad({ cant: x.cant, unidad: x.unidad })) + '</span><b>' + (x.r ? pesos(x.r.valor) : '') + '</b><small style="grid-column:1/-1">' + (x.r ? link(x.r.u, x.r.tienda + ': ' + x.r.n) + ', ' + pesos(x.r.p) + (x.r.e ? ' ' + x.r.e : '') + (x.r.d ? ' (-' + x.r.d + ' %)' : '') + (x.r.otra ? '. En ' + link(x.r.otra.u, x.r.otra.tienda) + ' esa cantidad sale en ' + pesos(x.r.otra.valor) : '') : 'Sin precio en línea. Búscalo en plaza o D1') + (NOTA[x.nombre] ? '. ' + NOTA[x.nombre] : '') + '</small></div>';
-    }).join('') + '<div class="ing"><b>Lo que usa la receta</b><b>' + textoCosto(c, p) + '</b></div></div>';
-  }
   var D = {
-    plato: function (a) {
-      var p = a.i ? S.platos.filter(function (x) { return x.id === a.i; })[0] : menuDia(a.f)[a.m]; if (!p) return '<div>' + titulo('Sin plato') + '</div>';
-      return '<div>' + titulo(p.nombre) + niveles(p.nivel) + (p.min ? '<p class="sub">' + p.min + ' minutos, para tres personas</p>' : '') +
-        '<div class="caja pila">' + S.perfil.familia.map(function (x) { var v = voto(p.nombre, x.id); return '<div><p><b>' + h(x.nombre) + '.</b> ' + h(p.aj[x.tipo]) + '</p><div class="fila"><button class="bt3" data-a="voto" data-p="' + h(x.id) + '" data-v="1" aria-pressed="' + (v > 0) + '">' + (v > 0 ? 'Le gustó, anotado' : 'Le gustó') + '</button><button class="bt3" data-a="voto" data-p="' + h(x.id) + '" data-v="-1" aria-pressed="' + (v < 0) + '">' + (v < 0 ? 'No le gustó, anotado' : 'No le gustó') + '</button></div></div>'; }).join('') + '</div>' +
-        '<h3>Ingredientes, dónde comprarlos y precio</h3>' + tablaIng(p) + '<p class="sub">El valor grande es lo que cuesta la cantidad usada. Al lado de la tienda está el precio del producto completo' + (S.precios.fecha ? ', consultado el ' + larga(S.precios.fecha) : '') + '.</p>' +
-        (p.pasos ? '<h3>Preparación</h3><p>' + h(p.pasos) + '</p>' : '') + (a.i ? (L.choques(p, S.perfil.familia).length ? '' : '<button class="bt" data-a="poner-hoy" data-i="' + h(a.i) + '">Poner en el menú de ' + (dia() === hoy() ? 'hoy' : larga(dia())) + '</button>') + '</div>' : '<div class="fila"><button class="bt" data-a="comimos" data-m="' + a.m + '" data-f="' + a.f + '">Lo comimos</button><button class="bt2" data-a="cambiar" data-m="' + a.m + '" data-f="' + a.f + '">Cámbialo</button></div></div>');
-    },
     comida: function (a) {
       var c = a.i ? S.comidas.filter(function (x) { return x.id === a.i; })[0] || {} : a.c, op = [['todo', 'Comió todo'], ['poco', 'Comió poco'], ['nada', 'No quiso'], ['', 'No estaba']];
       return '<form data-f="comida">' + titulo(a.i ? 'Editar comida' : 'Anotar comida') + campo('co-p', 'Qué comieron', c.plato || '', 'required maxlength="90"') + '<div class="dos">' + opcion('co-m', 'Momento', c.momento, L.MOMENTOS.map(function (m) { return [m, NOMBRE[m]]; })) + campo('co-f', 'Fecha', c.fecha || hoy(), 'type="date" required max="' + hoy() + '"') + '</div>' +
@@ -453,12 +582,12 @@
     return 'Eres el chef de una familia en Bogotá. Escribe en español de Colombia, claro, corto y sin emojis.\nPERSONAS:\n' + P.familia.map(function (p) {
       var w = (p.pesos || []).slice(-1)[0], base = { mayor: 'más de 90 años: proteína en cada comida, textura blanda, porciones pequeñas y seguidas, líquidos; NO restringir tanto que baje de peso; nada con riesgo de atorarse', deportista: '20 años, quiere subir masa muscular y rendir en vóley los domingos; le encanta la carne de asar en cortes sin grasa visible: churrasco, punta de anca, baby beef, y también pollo y cerdo asados; suficiente energía, cerca de 1,6 g de proteína por kg al día y carbohidrato alrededor del entrenamiento; no recortarle energía', adulto: '60 años: poca sal, poca grasa saturada, mucha verdura y fibra, porción moderada' }[p.tipo];
       return '- ' + p.tipo + ' (' + p.nombre + '), ' + base + '.' + (w ? ' Pesa ' + w.kg + ' kg.' : '') + (p.alergias ? ' ALERGIAS O PROHIBIDO, JAMÁS USAR: ' + p.alergias + '.' : '') + (p.condiciones ? ' Condiciones: ' + p.condiciones + '.' : '') + (p.medicinas ? ' Medicinas: ' + p.medicinas + '.' : '') + (p.tragar ? ' Le cuesta tragar.' : '') + (p.gusta ? ' Le gusta: ' + p.gusta + '.' : '') + (p.noGusta ? ' No le gusta: ' + p.noGusta + '.' : '');
-    }).join('\n') + '\nREGLAS: un mismo plato base para los tres con ajuste para cada uno. Bajo en grasa, sal y azúcar añadida: sin fritos, cubos de caldo, embutidos ni gaseosa. Carne roja (res y cerdo sumados) máximo 3 porciones por semana; si quieren más asado, que sea de pollo sin piel. Los demás días pescado, huevo y granos. Platos con carne: máximo una hora de preparación. Económico. Nunca des dosis ni cambies medicinas; con diabetes, riñón, anticoagulante o dificultad para tragar, remite al médico. Nunca inventes precios, descuentos ni cifras nutricionales exactas.' +
+    }).join('\n') + '\nREGLAS: un mismo plato base para los tres con ajuste para cada uno. Bajo en grasa, sal y azúcar añadida: sin fritos, cubos de caldo, embutidos ni gaseosa. Carne roja (res y cerdo sumados) máximo 3 porciones por semana; si quieren más asado, que sea de pollo sin piel. Los demás días pescado, huevo y granos. Platos con carne: máximo una hora de preparación. Pasos de 3 a 6, cortos, con cantidades y minutos; carne, pollo, cerdo, pescado y huevo bien cocidos para la persona mayor. En casa van los básicos que se usan, como ajo o comino. Económico. Nunca des dosis ni cambies medicinas; con diabetes, riñón, anticoagulante o dificultad para tragar, remite al médico. Nunca inventes precios, descuentos ni cifras nutricionales exactas.' +
       '\nLE GUSTÓ: ' + (s.si.map(function (x) { return x.plato; }).slice(-15).join('; ') || 'sin datos') + '\nRECHAZADO: ' + (s.no.map(function (x) { return x.plato; }).slice(-15).join('; ') || 'sin datos') +
       '\nCOMIDO HACE POCO: ' + (Object.keys(s.recientes).filter(function (k) { return s.recientes[k] < 7; }).slice(0, 20).join('; ') || 'sin datos') +
       (P.presupuesto ? '\nPRESUPUESTO SEMANAL: ' + pesos(P.presupuesto) + ', gastado ' + pesos(r.semana) : '');
   }
-  var FORMA = '{"nombre":"","ing":[["Ingrediente",cantidad_numero,"g|ml|und","' + L.SECCIONES.join('|') + '"]],"nivel":[grasa,sal,azucar],"prot":"res|pollo|pescado|cerdo|huevo|grano|lacteo","min":30,"aj":{"mayor":"","deportista":"","adulto":""},"pasos":""}';
+  var FORMA = '{"nombre":"","ing":[["Ingrediente",cantidad_numero,"g|ml|und","' + L.SECCIONES.join('|') + '"]],"nivel":[grasa,sal,azucar],"prot":"res|pollo|pescado|cerdo|huevo|grano|lacteo","min":30,"aj":{"mayor":"","deportista":"","adulto":""},"pasos":["paso con cantidades y minutos"],"casa":["ajo"]}';
   function preciosTexto() {
     return Object.keys(S.precios.ing).map(function (k) { var u = S.precios.ing[k], x = u && u[0]; return x ? k + ': ' + x.n + ' ' + pesos(x.p) + (x.e ? ' ' + x.e : '') + ' en ' + x.t + (x.d ? ' (-' + x.d + '%)' : '') : ''; }).filter(Boolean).join('; ');
   }
@@ -531,7 +660,21 @@
   var A = {
     ir: function (d) { ir(d.v); }, familia: function () { abrir('familia'); }, cerrar: cerrar, reconectar: function () { conectar(); pintar(); },
     dia: function (d) { fechaVer = L.sumar(dia(), +d.v); if (fechaVer === hoy()) fechaVer = null; pintar(); }, sem: function (d) { fechaVer = L.sumar(dia(), +d.v); pintar(); },
-    quien: function (d) { quien = +d.v; pintar(); }, plato: function (d) { abrir('plato', { f: d.f || dia(), m: d.m }); },
+    quien: function (d) { quien = +d.v; pintar(); }, plato: function (d) { fechaVer = d.f === hoy() ? null : d.f; mom = d.m; parteSel = ''; ir('hoy'); },
+    mom: function (d) { mom = d.v; parteSel = ''; pintar(); }, modo: function (d) { modoT = d.v; pintar(); }, tienda: function (d) { filtro.tienda = filtro.tienda === d.v ? 'Todas' : d.v; filtro.n = 40; pintar(); }, dia7: function (d) { diaT[d.d] = +d.v; pintar(); },
+    parte: function (d) {
+      parteSel = parteSel === d.v ? '' : d.v;
+      document.querySelectorAll('.leyenda button').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.v === parteSel); });
+      document.querySelectorAll('.trozo').forEach(function (g) { g.classList.toggle('sale', g.dataset.v === parteSel); });
+      $('plato-t').innerHTML = textoPlato(menuDia(dia())[mom], S.perfil.familia[quien] || S.perfil.familia[0]);
+    },
+    paso: function (d) { var f = dia(), k = marca(f, mom, menuDia(f)[mom]), i = +d.v; for (var j = 0; j < i; j++) k.p[j] = !!k.p[j]; k.p[i] = !k.p[i]; marcar(f, mom, k); pasosAl(k.p[i]); },
+    reloj: function (d) {
+      var k = llave(d.v); if (relojes[k]) delete relojes[k];
+      else { relojes[k] = { fin: Date.now() + d.min * 6e4, paso: +d.v + 1 }; try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* sin sonido */ } }
+      tictac();
+    },
+    oir: function (d) { voz.speak(L.listaPasos(menuDia(dia())[mom].pasos)[+d.v], { language: 'es' }).catch(function () { toast('No pude leerlo en voz alta.'); }); },
     cambiar: function (d) { cambiar(d.f || dia(), d.m); },
     comimos: function (d) {
       var f = d.f || dia(), p = menuDia(f)[d.m], ya = S.comidas.filter(function (c) { return c.fecha === f && c.momento === d.m; })[0];
@@ -541,13 +684,9 @@
     'comida-libre': function () { abrir('comida', { c: { momento: 'almuerzo', fecha: hoy() } }); }, gasto: function () { abrir('gasto', {}); },
     'ed-comida': function (d) { abrir('comida', { i: d.i }); }, 'ed-gasto': function (d) { abrir('gasto', { i: d.i }); },
     borrar: function (d) { var x = S[d.l].filter(function (y) { return y.id === d.i; })[0]; quitar(d.l, d.i); cerrar(); pintar(); toast('Borrado.', 'Deshacer', function () { poner(d.l, x); pintar(); }); },
-    voto: function (d) { 
-      var a = abierto.arg, y = $('dlg').scrollTop, p = a.i ? S.platos.filter(function (x) { return x.id === a.i; })[0] : menuDia(a.f)[a.m];
-      if (!a.i) guardarPlato(a.f, a.m, p);                             // el voto no debe cambiar el plato que se esta mirando
-      votar(p.nombre, d.p, +d.v); abrir('plato', a); $('dlg').scrollTop = y; pintar();
-    },
-    'pest-sem': function (d) { pestSem = d.v; pintar(); scrollTo(0, 0); }, receta: function (d) { abrir('plato', { i: d.i }); },
-    'poner-hoy': function (d) { var p = S.platos.filter(function (x) { return x.id === d.i; })[0]; guardarPlato(dia(), p.momento, L.limpiarPlato(p)); cerrar(); ir('hoy'); toast(p.nombre + ' quedó en el menú.'); },
+    voto: function (d) { var f = dia(), p = menuDia(f)[mom]; guardarPlato(f, mom, p); votar(p.nombre, d.p, +d.v); pintar(); },   // el voto no cambia el plato que se mira
+    'pest-sem': function (d) { pestSem = d.v; pintar(); scrollTo(0, 0); },
+    'poner-hoy': function (d) { var p = S.platos.filter(function (x) { return x.id === d.i; })[0]; guardarPlato(dia(), p.momento, L.limpiarPlato(p)); mom = p.momento; parteSel = ''; ir('hoy'); toast(p.nombre + ' quedó en el menú.'); },
     olvidar: function (d) { var g = S.gustos.filter(function (x) { return x.id === d.i; })[0]; quitar('gustos', d.i); pintar(); toast('Olvidado.', 'Deshacer', function () { poner('gustos', g); pintar(); }); },
     pest: function (d) { pestOf = d.v; pintar(); }, cat: function (d) { filtro.cat = d.v; filtro.n = 40; pintar(); }, animal: function (d) { filtro.a = d.v; filtro.n = 40; pintar(); },
     'ver-asar': function () { pestOf = 'productos'; filtro.cat = 'Carnes de asar'; filtro.a = 'todas'; filtro.q = ''; filtro.n = 40; ir('ofertas'); }, mas: function () { filtro.n += 40; $('of-l').innerHTML = listaOfertas(); },
@@ -556,7 +695,7 @@
     'desc-no': function (d) { var x = S.descuentos.filter(function (y) { return y.id === d.i; })[0] || { id: d.i }; poner('descuentos', Object.assign({}, x, { oculto: true })); pintar(); toast('Quitado.', 'Deshacer', function () { poner('descuentos', Object.assign({}, x, { oculto: false })); pintar(); }); },
     armar: armarSemana, buscar: function (d) { buscar(d.v); }, parar: function () { if (tareaCtl) tareaCtl.abort(); },
     copiar: function () {
-      var t = L.listaMercado(menu(L.lunes(dia()))).map(function (s) { return s.seccion + '\n' + s.items.map(function (x) { var c = L.precioIng([x.nombre, x.cant, x.unidad], S.precios, hoy()); return '- ' + x.nombre + ', ' + L.cantidad(x) + (c ? ', ' + pesos(c.valor) + ' en ' + c.tienda : ''); }).join('\n'); }).join('\n\n');
+      var t = L.porTienda(filasMercado(menu(L.lunes(dia())))).map(function (g) { return (g.tienda || 'Por buscar') + '\n' + g.filas.map(function (x) { return '- ' + x.nombre + ', ' + L.cantidad(x) + (x.r ? ', ' + pesos(x.r.valor) : ''); }).join('\n'); }).join('\n\n');
       navigator.clipboard.writeText(t).then(function () { toast('Lista copiada.'); }, function () { toast('Tu navegador no dejó copiar.'); });
     },
     sugerida: function (d) { preguntar(d.v); }, 'parar-chat': function () { if (chat.ctl) chat.ctl.abort(); }, 'limpiar-chat': function () { if (chat.ctl) chat.ctl.abort(); chat.turnos = []; pintar(); },
@@ -576,8 +715,9 @@
   document.addEventListener('input', function (e) { if (e.target.id === 'of-q') { filtro.q = e.target.value; filtro.n = 40; $('of-l').innerHTML = listaOfertas(); } });
   document.addEventListener('change', function (e) {
     var t = e.target;
-    if (t.id === 'of-t') { filtro.tienda = t.value; $('of-l').innerHTML = listaOfertas(); } else if (t.id === 'of-o') { filtro.orden = t.value; $('of-l').innerHTML = listaOfertas(); }
-    else if (t.dataset.c) { var m = menu(L.lunes(dia())); m.compra[t.dataset.c] = t.checked; poner('menus', m); }
+    if (t.id === 'of-o') { filtro.orden = t.value; $('of-l').innerHTML = listaOfertas(); }
+    else if (t.dataset.c) { var m = menu(L.lunes(dia())); m.compra[t.dataset.c] = t.checked; poner('menus', m); cuentas(); }
+    else if (t.dataset.r) { var f = dia(), k = marca(f, mom, menuDia(f)[mom]); k.t[t.dataset.r] = t.checked; marcar(f, mom, k); cuentas(); }
   });
   $('dlg').addEventListener('close', function () { abierto = null; });
   addEventListener('hashchange', function () { var v = location.hash.slice(1); if (V[v] && v !== vista) ir(v); });
@@ -590,6 +730,8 @@
       S.platos.forEach(function (p) { var c = L.costoPlato(p, S.precios, hoy()); if (c.total && c.faltan < 3) p.costo = Math.round(c.total); });
       vista = V[location.hash.slice(1)] ? location.hash.slice(1) : V[previo.vista] ? previo.vista : 'hoy';
       if (previo.borrador) chat.borrador = previo.borrador;
+      if (L.MOMENTOS.indexOf(previo.mom) >= 0) mom = previo.mom; if (L.esFecha(previo.fechaVer)) fechaVer = previo.fechaVer; if (previo.relojes) relojes = previo.relojes;
+      if (L.resumenTiendas(S.precios.ofertas).some(function (x) { return x.t === previo.modoT; })) modoT = previo.modoT;
       if (Array.isArray(previo.turnos)) chat.turnos = previo.turnos;
       pintar(); capacidades(); conectar();
       if (previo.abierto && D[previo.abierto.tipo]) { var n = 0, t = setInterval(function () { if (nube.estado !== 'cargando' || n++ > 40) { clearInterval(t); abrir(previo.abierto.tipo, previo.abierto.arg, previo.valores); } }, 300); }
@@ -598,7 +740,7 @@
   var hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(function () {
     var v = {}; if (abierto) $('dlg').querySelectorAll('input,select,textarea').forEach(function (e) { if (e.id) v[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
-    return { vista: vista, borrador: $('chat-t') ? $('chat-t').value : chat.borrador, turnos: JSON.parse(JSON.stringify(chat.turnos.slice(-12))), abierto: abierto ? JSON.parse(JSON.stringify(abierto)) : null, valores: v };
+    return { vista: vista, mom: mom, modoT: modoT, relojes: relojes, fechaVer: fechaVer, borrador: $('chat-t') ? $('chat-t').value : chat.borrador, turnos: JSON.parse(JSON.stringify(chat.turnos.slice(-12))), abierto: abierto ? JSON.parse(JSON.stringify(abierto)) : null, valores: v };
   });
   if (hot && hot.ready) hot.ready(empezar); else empezar(hot && hot.data);
 })();

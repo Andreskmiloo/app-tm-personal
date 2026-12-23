@@ -58,9 +58,9 @@
   function sinNegados(t) { return norm(t).replace(/(^| )(sin|ni) [a-z]+/g, ' '); }   // «sin queso» no cuenta como queso
   /* Devuelve [{persona, alergia, halla}] con todo lo prohibido que aparece en el plato. */
   function choques(plato, familia) {
-    var ing = (plato.ing || []).map(function (x) { return norm(x[0]); });
+    var ing = (plato.ing || []).map(function (x) { return norm(x[0]); }).concat((Array.isArray(plato.casa) ? plato.casa : []).map(norm));
     var aj = plato.aj || {};
-    var libre = sinNegados([plato.nombre, plato.pasos, aj.mayor, aj.deportista, aj.adulto].join(' . '));
+    var libre = sinNegados([plato.nombre, listaPasos(plato.pasos).join(' . '), plato.antes || '', aj.mayor, aj.deportista, aj.adulto].join(' . '));
     var salida = [];
     (familia || []).forEach(function (p) {
       partes(p.alergias).forEach(function (al) {
@@ -73,6 +73,16 @@
   function choquesTexto(t, familia) { return choques({ nombre: t }, familia); }
 
   /* ---------- plato: solo pasa lo que tiene forma correcta ---------- */
+  /* Pasos de la receta. Acepta la lista o el texto corrido de los menus guardados antes. */
+  function listaPasos(x) {
+    var l = Array.isArray(x) ? x : String(x || '').replace(/([.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡])/g, '$1\n').split('\n');
+    return l.filter(function (t) { return typeof t === 'string'; }).map(function (t) { return corto(t, 260); }).filter(Boolean).slice(0, 12);
+  }
+  /* Minutos para el reloj de un paso: el tiempo mas largo que nombra. */
+  function minutosPaso(t) {
+    var m = 0; String(t || '').replace(/(\d+)\s*min/g, function (_, n) { m = Math.max(m, +n); });
+    return m >= 2 && m <= 90 ? m : 0;
+  }
   function nivel(x) {
     if (typeof x === 'string') x = { bajo: 1, medio: 2, alto: 3 }[norm(x)];
     x = Math.round(Number(x)); return x >= 1 && x <= 3 ? x : 0;       // 0: sin dato
@@ -90,7 +100,7 @@
       id: corto(p.id, 40) || 'c-' + norm(p.nombre).replace(/ /g, '-').slice(0, 36), nombre: corto(p.nombre, 90), ing: ing,
       costo: isFinite(c) && c > 0 && c < 500000 ? Math.round(c) : 0, nivel: [nivel(n[0]), nivel(n[1]), nivel(n[2])],
       aj: { mayor: corto(aj.mayor, 260), deportista: corto(aj.deportista, 260), adulto: corto(aj.adulto, 260) },
-      pasos: corto(p.pasos, 900), min: Math.max(0, Math.min(300, Math.round(Number(p.min)) || 0)), prot: corto(p.prot, 20), asar: p.asar === true
+      pasos: listaPasos(p.pasos), casa: (Array.isArray(p.casa) ? p.casa : []).filter(function (x) { return typeof x === 'string'; }).map(function (x) { return corto(x, 30); }).filter(Boolean).slice(0, 10), antes: corto(p.antes, 160), min: Math.max(0, Math.min(300, Math.round(Number(p.min)) || 0)), prot: corto(p.prot, 20), asar: p.asar === true
     };
   }
 
@@ -199,14 +209,35 @@
     return (menu && menu.dias || []).reduce(function (s, d) { return s + MOMENTOS.reduce(function (a, m) { return a + (d[m] ? d[m].costo : 0); }, 0); }, 0);
   }
 
+  /* ---------- partes del plato: v verdura o fruta, c proteina, g harina ---------- */
+  var SAZON = /\b(limon(es)?|canela|cilantro|guascas?|cebolla larga|ajos?|laurel|comino|perejil|hierbabuena|aceite|sal|vinagre)\b/, GRANO = /\b(lentejas?|frijol(es)?|garbanzos?|atun|soya|tofu)\b/;
+  var HARINA = /\b(arroz|papas?|yucas?|platanos?|arepas?|pan(es)?|tortillas?|avena|mazorcas?|pasta|espaguetis?|quinua|almojabanas?)\b/, FRUTA = /\b(bananos?|papaya|mangos?|fresas?|mandarinas?|manzanas?|peras?|pina|melon|sandia|naranjas?|guayabas?|granadillas?|uvas?|moras?|duraznos?|kiwis?)\b/;
+  var PORCION = { mayor: { v: 35, c: 35, g: 30 }, deportista: { v: 30, c: 30, g: 40 }, adulto: { v: 50, c: 25, g: 25 } };
+  function parteDe(x) {
+    var n = norm(x[0]); if (SAZON.test(n)) return '';
+    if (GRANO.test(n) || x[3] === 'Carnes y pescado' || x[3] === 'Lácteos y huevos') return 'c';
+    return HARINA.test(n) ? 'g' : x[3] === 'Frutas y verduras' ? 'v' : '';
+  }
+  /* Que ocupa cada parte del plato segun la persona. Solo cuentan las partes que la receta trae. */
+  function partesPlato(p, tipo) {
+    var r = { v: [], c: [], g: [] }, base = PORCION[tipo] || PORCION.adulto;
+    (p && p.ing || []).forEach(function (x) { var k = parteDe(x); if (k) r[k].push({ n: x[0], w: (x[3] === 'Carnes y pescado' ? 1e6 : /^huevos?$/.test(norm(x[0])) ? 1e5 : 0) + (norm(x[2]) === 'g' ? x[1] : 0) }); });
+    var hay = ['v', 'c', 'g'].filter(function (k) { return r[k].length; }), t = hay.reduce(function (s, k) { return s + base[k]; }, 0);
+    return hay.map(function (k) {
+      var que = r[k].slice().sort(function (a, b) { return b.w - a.w; }).map(function (x) { return x.n; }), fr = que.filter(function (n) { return FRUTA.test(norm(n)); }).length;
+      return { k: k, pct: Math.round(base[k] / t * 100), que: que, fruta: k !== 'v' || !fr ? 0 : fr === que.length ? 2 : 1 };
+    });
+  }
+
   /* ---------- lista de mercado ---------- */
+  function claveIng(nombre, unidad) { return singular(norm(nombre)) + '|' + singular(norm(unidad)); }
   function listaMercado(menu) {
     var junto = {};
     (menu && menu.dias || []).forEach(function (d) {
       MOMENTOS.forEach(function (m) {
         if (!d[m]) return;
         d[m].ing.forEach(function (x) {
-          var k = singular(norm(x[0])) + '|' + norm(x[2]);
+          var k = claveIng(x[0], x[2]);
           var r = junto[k] = junto[k] || { clave: k, nombre: x[0], cant: 0, unidad: x[2], seccion: x[3] };
           r.cant += x[1];
         });
@@ -225,10 +256,11 @@
   }
   /* Rebaja de un solo dia de la semana (w): los demas dias vale el precio normal. */
   function alDia(r, hoy) { return r.w != null && hoy && dia(hoy) !== r.w && r.p ? { f: r.l / r.p, p: r.l, d: 0 } : { f: 1, p: r.p, d: r.d }; }
-  function precioIng(x, precios, hoy) {
-    var u = norm(x[2]), l = buscarPrecio(x[0], precios).map(function (r) {
+  /* solo: nombre de una tienda para mirar unicamente ahi. */
+  function precioIng(x, precios, hoy, solo) {
+    var u = norm(x[2]), l = buscarPrecio(x[0], precios).filter(function (r) { return !solo || r.t === solo; }).map(function (r) {
       var a = alDia(r, hoy), por = u === 'g' || u === 'ml' ? r.g : r.und;
-      return por && x[1] > 0 ? { valor: por * a.f * x[1], tienda: r.t, n: r.n, u: r.u, p: a.p, d: a.d, e: r.e || '' } : null;
+      return por && x[1] > 0 ? { valor: por * a.f * x[1], tienda: r.t, n: r.n, u: r.u, p: a.p, d: a.d, ahorro: a.d && r.p ? por * x[1] * (r.l / r.p - 1) : 0, e: r.e || '' } : null;
     }).filter(Boolean).sort(function (a, b) { return a.valor - b.valor; });
     if (!l.length) return null;
     var r = l[0]; if (l[1] && l[1].valor < r.valor * 1.7) r.otra = l[1];
@@ -243,15 +275,31 @@
       return l.length ? { corte: c[0], a: c[1], o: l[0] } : null;
     }).filter(Boolean);
   }
-  function costoPlato(p, precios, hoy) {
-    var filas = p.ing.map(function (x) { return { nombre: x[0], cant: x[1], unidad: x[2], r: precioIng(x, precios, hoy) }; });
+  function costoPlato(p, precios, hoy, solo) {
+    var filas = p.ing.map(function (x) { return { nombre: x[0], cant: x[1], unidad: x[2], r: precioIng(x, precios, hoy, solo) }; });
     return { filas: filas, total: filas.reduce(function (s, f) { return s + (f.r ? f.r.valor : 0); }, 0), faltan: filas.filter(function (f) { return !f.r; }).length };
+  }
+  /* Agrupa por tienda lo que hay que comprar. Lo que no tiene precio en linea queda de ultimo, sin tienda. */
+  function porTienda(filas) {
+    var g = {};
+    (filas || []).forEach(function (f) {
+      var t = f.r ? f.r.tienda : '', x = g[t] = g[t] || { tienda: t, filas: [], suma: 0, ahorro: 0, max: 0, rebajas: 0 };
+      x.filas.push(f); if (!f.r) return;
+      x.suma += f.r.valor; x.ahorro += f.r.ahorro || 0; if (f.r.d) { x.rebajas++; x.max = Math.max(x.max, f.r.d); }
+    });
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return (a.tienda === '') - (b.tienda === '') || b.suma - a.suma; });
+  }
+  function resumenTiendas(ofertas) {
+    var g = {};
+    (ofertas || []).forEach(function (o) { var x = g[o.t] = g[o.t] || { t: o.t, n: 0, max: 0 }; if (o.d > 0) { x.n++; x.max = Math.max(x.max, o.d); } });
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.n - a.n; });
   }
   function cantidad(x) {
     if (!x.cant) return x.unidad || 'al gusto';
     if (x.unidad === 'g' && x.cant >= 1000) return String(Math.round(x.cant / 100) / 10).replace('.', ',') + ' kg';
     if (x.unidad === 'ml' && x.cant >= 1000) return String(Math.round(x.cant / 100) / 10).replace('.', ',') + ' l';
-    return String(Math.round(x.cant * 10) / 10).replace('.', ',') + (x.unidad ? ' ' + x.unidad : '');
+    var u = x.unidad; if (/^(manojo|tallo|lata|tajada|astilla|pizca|taza|diente|hoja|rama|bolsa)s?$/.test(u)) u = u.replace(/s$/, '') + (x.cant > 1 ? 's' : '');
+    return String(Math.round(x.cant * 10) / 10).replace('.', ',') + (u ? ' ' + u : '');
   }
 
   /* ---------- gasto ---------- */
@@ -329,6 +377,18 @@
       return x - y || (b.pct || 0) - (a.pct || 0);
     });
   }
+  /* Los proximos 7 dias de cada tienda: que rebaja hay cada dia y cual es la mayor. */
+  function semanaTiendas(lista, hoy) {
+    var g = {};
+    [0, 1, 2, 3, 4, 5, 6].forEach(function (i) {
+      descuentosDe(lista, sumar(hoy, i), hoy).forEach(function (d) {
+        var k = norm(d.donde), x = g[k] = g[k] || { donde: d.donde, dias: [0, 1, 2, 3, 4, 5, 6].map(function (n) { return { f: sumar(hoy, n), max: 0, l: [] }; }) };
+        x.dias[i].l.push(d); x.dias[i].max = Math.max(x.dias[i].max, d.pct || 0);
+      });
+    });
+    function peso(x) { return x.dias[0].max * 100 + Math.max.apply(null, x.dias.map(function (y) { return y.max; })); }
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return peso(b) - peso(a); });
+  }
   function tieneTarjeta(d, tarjetas) {
     if (!d.tarjeta) return true;
     var t = partes(tarjetas).map(norm); return t.some(function (x) { return x.length > 2 && (norm(d.tarjeta).indexOf(x) >= 0 || x.indexOf(norm(d.tarjeta)) >= 0); });
@@ -372,7 +432,7 @@
   }
 
   var api = { MOMENTOS: MOMENTOS, TIPOS: TIPOS, SECCIONES: SECCIONES, norm: norm, partes: partes, texto: texto, fecha: fecha, esFecha: esFecha, sumar: sumar, dia: dia, lunes: lunes, dias: dias,
-    terminos: terminos, choques: choques, choquesTexto: choquesTexto, limpiarPlato: limpiarPlato, resumenGustos: resumenGustos, escoger: escoger, menuBase: menuBase,
+    terminos: terminos, choques: choques, choquesTexto: choquesTexto, limpiarPlato: limpiarPlato, listaPasos: listaPasos, minutosPaso: minutosPaso, parteDe: parteDe, partesPlato: partesPlato, claveIng: claveIng, porTienda: porTienda, resumenTiendas: resumenTiendas, semanaTiendas: semanaTiendas, resumenGustos: resumenGustos, escoger: escoger, menuBase: menuBase,
     revisarPropuesta: revisarPropuesta, costoMenu: costoMenu, listaMercado: listaMercado, cantidad: cantidad, alDia: alDia, precioIng: precioIng, costoPlato: costoPlato, mejoresCortes: mejoresCortes, contarRojas: contarRojas, esRoja: esRoja, TOPE_ROJA: TOPE_ROJA, sumaGastos: sumaGastos, resumenGasto: resumenGasto, leerPesos: leerPesos,
     semaforo: semaforo, avisos: avisos, urlSegura: urlSegura, estadoDescuento: estadoDescuento, aplica: aplica, unirDescuentos: unirDescuentos, descuentosDe: descuentosDe,
     tieneTarjeta: tieneTarjeta, mejorDia: mejorDia, limpiarHallazgos: limpiarHallazgos, sacarJson: sacarJson };

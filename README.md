@@ -75,12 +75,13 @@ La app usa el conector de Croma de quien la abre. En esta instalación el conect
 
 ## Chef de la casa
 
-App aparte, en `chef/`. Arma el menú para tres personas (mayor de 90, deportista de 20 y adulto de 60) con
-ingredientes, tienda y precio; muestra productos en oferta y días de descuento, y lleva el gasto y lo que comen.
+App aparte, en `chef/`. Muestra la receta del día para tres tipos de persona (mayor, deportista y adulto), con
+ingredientes por tienda, precio y pasos; arma la semana, muestra ofertas y días de descuento, y lleva el gasto.
 No comparte datos ni código con A Tiempo.
 
 - `chef/index.html`, `chef/app.js`: pantallas. `chef/logica.js`: funciones puras, con pruebas.
-- `chef/base.json`: platos y descuentos con su fuente. `chef/precios.json`: precios y ofertas de Jumbo y Olímpica.
+- `chef/base.json`: platos y descuentos con su fuente. En cada plato, `pasos` es una lista, `casa` son los básicos de
+  despensa que no entran en la cuenta y `antes` avisa si hay que remojar. `chef/precios.json`: precios y ofertas de Jumbo y Olímpica.
 - Se publica como artifact privado con `db`, `user`, `sample` (con `webSearch`), `dictation` y `tts`. Alergias, pesos,
   barrio y gastos quedan solo en `data/users/<id>/`, nunca en el código.
 

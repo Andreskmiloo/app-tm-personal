@@ -144,4 +144,42 @@ prueba('busqueda de carnes: lo que queda a mas de una hora sale', () => {
   assert.deepEqual(r.map((d) => d.min), [35, 60, undefined, undefined]);
   assert.equal(L.limpiarHallazgos({ promos: [x(90)] }, 'super', '2026-12-23').length, 1);
 });
+prueba('recetas: pasos numerables, relojes y basicos de despensa', () => {
+  base.platos.forEach((p) => {
+    assert(Array.isArray(p.pasos) && p.pasos.length >= 2 && p.pasos.every((x) => x.length < 200), p.nombre);
+    const suma = p.pasos.map(L.minutosPaso); assert(suma.every((m) => m <= Math.max(p.min, 30)), p.nombre + ' tiene un paso mas largo que la receta');
+    if (['res', 'cerdo', 'pollo'].includes(p.prot)) assert(/rosad|blanco por dentro|a presión|desm[eé]cha/i.test(p.pasos.join(' ')), p.nombre + ' no dice cuando esta cocida la carne');
+  });
+  assert.deepEqual(L.listaPasos('Pica todo. Cocina 20 minutos. Sirve.'), ['Pica todo.', 'Cocina 20 minutos.', 'Sirve.']);
+  assert.deepEqual(L.listaPasos([' a ', '', { x: 1 }, 'b']), ['a', 'b']);
+  assert.equal(L.minutosPaso('Asa 4 minutos por lado y tapa 12 minutos'), 12); assert.equal(L.minutosPaso('Remoja 2 horas'), 0);
+  assert.equal(L.choques({ nombre: 'Pollo', ing: [], casa: ['Mantequilla'] }, [persona({ alergias: 'leche' })]).length, 1, 'lo de la despensa tambien cuenta');
+  assert.equal(L.choques({ nombre: 'Pollo', ing: [], pasos: ['Pica.', 'Agrega queso rallado.'] }, [persona({ alergias: 'leche' })]).length, 1, 'los pasos tambien cuentan');
+});
+prueba('partes del plato: cada receta tiene las suyas y suman el plato entero', () => {
+  base.platos.forEach((p) => L.TIPOS.forEach((t) => {
+    const l = L.partesPlato(p, t), s = l.reduce((a, x) => a + x.pct, 0); assert(l.length, p.nombre); assert(Math.abs(s - 100) <= 1, p.nombre + ' suma ' + s);
+  }));
+  const de = (id, k) => (L.partesPlato(base.platos.find((p) => p.id === id), 'deportista').find((x) => x.k === k) || { que: [] }).que;
+  assert.equal(de('al12', 'c')[0], 'Punta de anca'); assert.equal(de('al12', 'g')[0], 'Yuca'); assert(de('al12', 'v').includes('Tomate'));
+  assert.equal(de('de3', 'c')[0], 'Huevo', 'en la changua manda el huevo, no la leche');
+  assert.equal(de('al2', 'c')[0], 'Lentejas'); assert(!de('al11', 'v').includes('Limón')); assert.equal(L.parteDe(['Papaya', 1, 'und', 'Frutas y verduras']), 'v');
+});
+prueba('tiendas: suma, ahorro y compra en una sola', () => {
+  const pr = { ing: { Papa: [{ t: 'Uno', n: 'Papa', p: 4000, l: 5000, d: 20, g: 4, u: 'https://a.co' }, { t: 'Dos', n: 'Papa', p: 6000, l: 6000, d: 0, g: 6, u: 'https://b.co' }], Limón: [{ t: 'Dos', n: 'Limón', p: 3000, l: 3000, d: 0, und: 300, u: 'https://b.co' }] } };
+  const p = { ing: [['Papa', 500, 'g'], ['Limón', 2, 'und'], ['Guascas', 1, 'manojo']] }, g = L.porTienda(L.costoPlato(p, pr, '2026-12-23').filas);
+  assert.deepEqual(g.map((x) => [x.tienda, Math.round(x.suma), Math.round(x.ahorro), x.max]), [['Uno', 2000, 500, 20], ['Dos', 600, 0, 0], ['', 0, 0, 0]]);
+  const solo = L.costoPlato(p, pr, '2026-12-23', 'Dos'); assert.equal(Math.round(solo.total), 3600); assert.equal(solo.faltan, 1);
+  assert.equal(L.costoPlato(p, pr, '2026-12-23', 'Uno').faltan, 2);
+});
+prueba('semana por tienda: los dias salen en orden y hoy va primero', () => {
+  const s = L.semanaTiendas(base.descuentos, '2026-12-23'), ol = s.find((x) => x.donde === 'Olímpica'), ex = s.find((x) => /xito/.test(x.donde));
+  assert.equal(s[0].donde, 'Olímpica'); assert.equal(ol.dias[0].max, 40); assert.equal(ol.dias.length, 7); assert.equal(ex.dias[6].max, 30, 'martes'); assert.equal(ex.dias[1].l.length, 0);
+});
+prueba('mercado: junta tallo con tallos y escribe bien el plural', () => {
+  const plato = (n, u) => ({ ing: [['Apio', n, u, 'Frutas y verduras']] });
+  const l = L.listaMercado({ dias: [{ almuerzo: plato(1, 'tallo'), comida: plato(2, 'tallos') }] });
+  assert.equal(l[0].items.length, 1); assert.equal(L.cantidad(l[0].items[0]), '3 tallos');
+  assert.equal(L.cantidad({ cant: 1, unidad: 'latas' }), '1 lata'); assert.equal(L.cantidad({ cant: 3, unidad: 'manojo' }), '3 manojos'); assert.equal(L.cantidad({ cant: 2, unidad: 'und' }), '2 und');
+});
 console.log(n + ' pruebas correctas');
