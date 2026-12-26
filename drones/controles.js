@@ -11,19 +11,23 @@ const dedos = { izq: { x: 0, y: 0 }, der: { x: 0, y: 0 } }, teclas = new Set();
 let turboDedo = false, pulsoDedo = false, padAntes = [], avisos = {}, activo = () => false, arrastreX = 0, arrastreY = 0;
 
 // ---------- Sensor de orientación ----------
-export const sensor = { hay: false, cruda: new T.Quaternion(), giro: 0, alza: 0, rollo: 0, giro0: 0, alza0: 0, centrarYa: true };
+export const sensor = { hay: false, cruda: new T.Quaternion(), giro: 0, alza: 0, rollo: 0, giro0: 0, alza0: 0, centrarYa: true, cuarto: 0 };
 const eu = new T.Euler(), q = new T.Quaternion(), Z = new T.Vector3(0, 0, 1), v = new T.Vector3(), alFrente = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
 function alOrientar(e) {
   if (e.alpha == null || e.beta == null || e.gamma == null) return;
-  const r = Math.PI / 180, pantalla = (screen.orientation?.angle ?? window.orientation ?? 0) * r;
-  sensor.cruda.setFromEuler(eu.set(e.beta * r, e.alpha * r, -e.gamma * r, "YXZ")).multiply(alFrente).multiply(q.setFromAxisAngle(Z, -pantalla));
+  const r = Math.PI / 180, pantalla = (window.orientation ?? screen.orientation?.angle ?? 0) * r;
+  sensor.cruda.setFromEuler(eu.set(e.beta * r, e.alpha * r, -e.gamma * r, "YXZ")).multiply(alFrente).multiply(q.setFromAxisAngle(Z, -pantalla + sensor.cuarto));
+  if (sensor.centrarYa) { // si el navegador informa mal cómo está girada la pantalla, el horizonte sale de lado: se endereza en cuartos de vuelta
+    const lado = v.set(1, 0, 0).applyQuaternion(sensor.cruda).y, alto = v.set(0, 1, 0).applyQuaternion(sensor.cruda).y, g = Math.round(Math.atan2(lado, alto) / (Math.PI / 2)) * Math.PI / 2;
+    if (g && Math.hypot(lado, alto) > 0.5) { sensor.cuarto -= g; sensor.cruda.multiply(q.setFromAxisAngle(Z, -g)); }
+  }
   v.set(0, 0, -1).applyQuaternion(sensor.cruda); sensor.giro = Math.atan2(-v.x, -v.z); sensor.alza = Math.asin(entre(v.y, -1, 1));
   v.set(1, 0, 0).applyQuaternion(sensor.cruda); sensor.rollo = Math.asin(entre(-v.y, -1, 1));
   sensor.hay = true;
   if (sensor.centrarYa) { sensor.centrarYa = false; sensor.giro0 = sensor.giro; sensor.alza0 = sensor.alza; avisos.centrado?.(); }
 }
 export const centrarSensor = () => { sensor.centrarYa = true; };
-export const escuchar = (si) => { sensor.hay = false; sensor.centrarYa = true; window[si ? "addEventListener" : "removeEventListener"]("deviceorientation", alOrientar); };
+export const escuchar = (si) => { sensor.hay = false; sensor.centrarYa = true; sensor.cuarto = 0; window[si ? "addEventListener" : "removeEventListener"]("deviceorientation", alOrientar); };
 const vuelta = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Desvíos respecto al centro: a la derecha y hacia arriba son positivos
 export const desvio = () => ({ giro: vuelta(sensor.giro0 - sensor.giro), alza: sensor.alza - sensor.alza0, rollo: sensor.rollo });

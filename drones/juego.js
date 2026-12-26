@@ -2,9 +2,9 @@
 import * as T from "./tres.js";
 import {
   COLORES, PUNTOS, ARMAS, AROS, META, VUELTAS, BONO_META, DURA_JUEGO, JUEGOS, AMBIENTES, TAMANOS, limpiarDiseno, rendimiento, ronda, semilla,
-  pista, centroAro, toca, cruza, lugar, azar, ordenar, leerJugador, acordar, tuercasPorRonda,
+  pista, guiaSegura, ORDEN_AMBIENTES, centroAro, toca, cruza, lugar, azar, ordenar, leerJugador, acordar, tuercasPorRonda,
 } from "./reglas.js";
-import { crearDron, crearParticulas, dibujado, fundir } from "./dron.js";
+import { crearDron, crearParticulas, dibujado, fundir, matBrillo } from "./dron.js";
 import { PISO, crearAmbiente } from "./ambientes.js";
 import { crearPista } from "./pista.js";
 import { crearArmas } from "./armas.js";
@@ -34,21 +34,33 @@ function vigilar(ms) { // cada 60 cuadros: si el promedio pasa de 22 ms, un esca
   if (ms > 250) return; calidad.suma += ms; if (++calidad.n < 60) return;
   const m = calidad.suma / calidad.n; calidad.n = calidad.suma = 0;
   if (calidad.calma-- > 0) return;
-  if (m > 22 && calidad.nivel < DPR.length + 1) { calidad.nivel++; calidad.calma = 1; medir(); aligerar(); }
+  // Si bajar no sirvió, el tope no es el dibujo sino el modo de bajo consumo (30 cuadros): se devuelve la calidad
+  if (calidad.antes && m > calidad.antes * 0.93 && m < 36) { calidad.nivel = 0; calidad.calma = 1e9; calidad.antes = 0; medir(); aligerar(); return; }
+  calidad.antes = 0;
+  if (m > 22 && calidad.nivel < DPR.length + 1) { calidad.antes = m; calidad.nivel++; calidad.calma = 1; medir(); aligerar(); }
 }
-const aligerar = () => { const poco = calidad.nivel >= DPR.length - 1; if (j) for (const a of Object.values(j.ambs)) a.aire.visible = !poco; };
+const aligerar = () => { const poco = calidad.nivel >= DPR.length - 1; if (j) for (const a of Object.values(j.ambs)) { a.aire.visible = !poco; a.sol.castShadow = calidad.nivel < 2; } };
 
-const luz = (e) => { const s = new T.DirectionalLight("#ffffff", 2.4); s.position.set(3, 6, 4); e.add(new T.HemisphereLight("#ffffff", "#b9a98a", 1.7), s); };
-const taller = new T.Scene(), ojoTaller = new T.PerspectiveCamera(32, 1, 0.1, 30), base = new T.Group(); luz(taller); taller.add(base);
+// Sombras duras y reflejos rojos y dorados para el metal de los drones
+pintor.shadowMap.enabled = true; pintor.shadowMap.type = T.PCFShadowMap;
+const reflejos = (() => {
+  const e = new T.Scene(), g = new T.PMREMGenerator(pintor); e.background = new T.Color("#08080b");
+  for (const [x, y, z, an, al, c, f] of [[0, 6, 0, 6, 2, "#ffffff", 5], [-6, 1.5, 0, 1.5, 8, "#ff1a2b", 5], [6, 1.5, 1, 1.5, 8, "#ffb52e", 5], [0, 1, 7, 8, 0.8, "#fff1d0", 4]]) { const m = new T.Mesh(new T.BoxGeometry(an, 0.3, al), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(f) })); m.position.set(x, y, z); m.lookAt(0, 0, 0); m.rotateX(Math.PI / 2); e.add(m); }
+  const t = g.fromScene(e, 0.02).texture; g.dispose(); return t;
+})();
+const taller = new T.Scene(), ojoTaller = new T.PerspectiveCamera(32, 1, 0.1, 30), base = new T.Group(); taller.add(base); taller.environment = reflejos;
 {
-  const plato = new T.Group(), a = dibujado(new T.CylinderGeometry(0.78, 0.84, 0.1, 48), "#ffffff"), b = dibujado(new T.CylinderGeometry(0.6, 0.6, 0.02, 48), "#33302b", false);
-  a.position.y = -0.4; b.position.y = -0.345; plato.add(a, b); base.add(fundir(plato, 0.014));
+  const foco = new T.SpotLight("#ffe2b0", 90, 14, 0.5, 0.35), rojo = new T.DirectionalLight("#ff1a2b", 3.2), oro = new T.DirectionalLight("#ffb52e", 1.6); foco.position.set(1.8, 5, 2.4); foco.castShadow = true; foco.shadow.mapSize.set(1024, 1024); foco.shadow.bias = -0.002; rojo.position.set(-4, 1.6, -3); oro.position.set(4, 1, -3); taller.add(foco, rojo, oro, new T.HemisphereLight("#b9bfd6", "#1a0508", 0.5));
+  const plato = new T.Group(), a = dibujado(new T.CylinderGeometry(0.86, 0.92, 0.1, 48), "#141418"), aro = new T.Mesh(new T.TorusGeometry(0.87, 0.02, 8, 64).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: "#f2b632" })), disco = new T.Mesh(new T.CircleGeometry(0.85, 48).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: "#1b1b20", metalness: 0.5, roughness: 0.45 }));
+  a.position.y = -0.4; aro.position.y = -0.35; disco.position.y = -0.348; disco.receiveShadow = true; plato.add(a, aro); base.add(fundir(plato, 0.014), disco);
+  const n = new T.Mesh(new T.PlaneGeometry(4.6, 4.6).rotateX(-Math.PI / 2), matBrillo("#d9121f", 0.8)); n.position.y = -0.47; taller.add(n);
 }
 let muestra = null, giroMuestra = 0.55, arrastrando = false;
 // En el taller el dron se ve siempre del mismo alto; el tamaño solo se insinúa
 const mostrar = (d) => { muestra?.soltar(); muestra = crearDron(d); muestra.grupo.scale.setScalar([0.72, 0.88, 1.04][d.tamano]); base.add(muestra.grupo); };
 
-const mundo = new T.Scene(), ojo = new T.PerspectiveCamera(60, 1, 0.04, 80), chispas = crearParticulas(mundo, 150), armas = crearArmas(mundo, chispas);
+const mundo = new T.Scene(); mundo.environment = reflejos; mundo.environmentIntensity = 0.9;
+const ojo = new T.PerspectiveCamera(60, 1, 0.04, 80), chispas = crearParticulas(mundo, 150), armas = crearArmas(mundo, chispas);
 const capsula = new T.Group(); mundo.add(capsula); capsula.visible = false; // en batalla: recarga y repara
 {
   const p = [[0.14, 0.3, "#2fcf9f", 0], [0.06, 0.07, "#ffffff", 0.185]].map(([r, h, c, y]) => { const m = dibujado(new T.CylinderGeometry(r, r, h, 18), c); m.position.y = y; return m; });
@@ -103,19 +115,21 @@ function ponerBots() {
     crearRival("bot" + i, d, { bot: true, u: 0, paseo: i * 40, ritmo: [1.75, 2.15][i], tiro: 4 + i * 2, freno: 0, hecha: -1, lado: [-0.22, 0.24][i] });
   });
 }
+const mudos = new Map(); // quien dejó de mandar datos: se quita hasta que vuelva a hablar
 function alCambiarSala(lista) {
   if (!j) return;
   const ids = new Set(lista.map((p) => p.id)), partidas = [];
   for (const id of [...rivales.keys()]) if (!ids.has(id)) { avisar(`Salió ${nombreDe(rivales.get(id))}`); quitarRival(id); }
   for (const { id, datos } of lista) {
     const p = leerJugador(datos); if (!p) continue; partidas.push(p);
-    let r = rivales.get(id); const clave = JSON.stringify(p.diseno) ?? "";
+    let r = rivales.get(id); if (mudos.get(id) === datos || r?.datos === datos) continue; mudos.delete(id); // nada nuevo de este jugador
+    const clave = JSON.stringify(p.diseno) ?? "";
     if (r && r.clave !== clave) { quitarRival(id); r = null; }
     if (!r) {
       if (rivales.size >= 9) continue; // más drones no caben en la arena ni en el celular
       r = crearRival(id, limpiarDiseno(p.diseno), { clave, tiroN: p.tiro.n, golpeN: p.golpe.n }); r.pos.fromArray(p.pos); r.giro = p.giro; avisar(`Entró ${nombreDe(r)}`);
     }
-    r.meta3.fromArray(p.pos); r.vel.fromArray(p.vel); r.giroMeta = p.giro; r.visto = 0; r.escudos = p.escudos; r.preso = p.preso ? 0.4 : 0;
+    r.datos = datos; r.meta3.fromArray(p.pos); r.vel.fromArray(p.vel); r.giroMeta = p.giro; r.visto = 0; r.escudos = p.escudos; r.preso = p.preso ? 0.4 : 0;
     r.misma = p.ronda === j.ronda.n && p.t0 === j.t0; r.puntos = r.misma ? p.puntos : 0; r.aros = r.misma ? p.aros : 0; r.meta = r.misma ? p.meta : 0; r.fuera = r.misma && p.fuera;
     if (p.tiro.n !== r.tiroN) { r.tiroN = p.tiro.n; if (r.misma && !enCarrera() && p.tiro.desde && p.tiro.hacia) disparoDe(r, V(...p.tiro.desde), V(...p.tiro.hacia), p.tiro.arma, p.tiro.pulsos); }
     if (p.golpe.n !== r.golpeN) { r.golpeN = p.golpe.n; if (r.misma && p.golpe.de === red.miId()) acierto(r, p.golpe.derribo); }
@@ -133,7 +147,7 @@ function ponerAmbiente() {
   const conVideo = !!imagen && preferencias.vista === "lugar", k = conVideo ? "ligero" : "completo";
   j.ambs[k] ??= crearAmbiente(mundo, j.ambiente, conVideo); j.amb = j.ambs[k];
   for (const x in j.ambs) j.ambs[x].grupo.visible = x === k;
-  $("video").hidden = !conVideo; mundo.background = conVideo ? null : new T.Color(j.amb.cielo); j.conVideo = conVideo; aligerar();
+  $("video").hidden = !conVideo; mundo.background = conVideo ? null : new T.Color(j.amb.cielo); mundo.fog = conVideo ? null : new T.Fog(j.amb.cielo, 16, 48); j.conVideo = conVideo; aligerar();
 }
 const soltarAmbientes = () => { for (const k in j.ambs) j.ambs[k].soltar(); j.ambs = {}; };
 function ponerPista(sem, juego) {
@@ -310,13 +324,13 @@ async function volar(conCamara) {
 }
 function terminar() {
   if (!j) return; if (!j.pagado && j.puntos) cobrar();
-  red.salir(); soltarCamara(); escuchar(false); soltarTodo(); armas.limpiar(); despierto?.release().catch(() => {}); despierto = null; for (const id of [...rivales.keys()]) quitarRival(id);
-  soltarAmbientes(); j.pista?.soltar(); j.dron.soltar(); j.sombra.removeFromParent(); j.sombra.material.dispose(); j.jaula.removeFromParent(); capsula.visible = false; mundo.background = null; chispas.limpiar(); j = null; son.motor(0, false, true);
+  red.salir(); mudos.clear(); soltarCamara(); escuchar(false); soltarTodo(); armas.limpiar(); despierto?.release().catch(() => {}); despierto = null; for (const id of [...rivales.keys()]) quitarRival(id);
+  soltarAmbientes(); j.pista?.soltar(); j.dron.soltar(); j.sombra.removeFromParent(); j.sombra.material.dispose(); j.jaula.removeFromParent(); capsula.visible = false; mundo.background = mundo.fog = null; chispas.limpiar(); j = null; son.motor(0, false, true);
   if ($("ajustes").open) $("ajustes").close(); $("vuelo").hidden = true; $("podio").hidden = true; $("aviso").classList.remove("si"); $("taller").hidden = false; document.body.classList.remove("en-vuelo"); for (const k in escritos) delete escritos[k];
 }
 
 // ---------- Cada cuadro ----------
-const t1 = V(), t2 = V(), quiero = V(), alAro = V(), viejo = V();
+const t1 = V(), t2 = V(), quiero = V(), alAro = V(), viejo = V(), guia = V();
 // Adónde quiere ir el jugador: devuelve una velocidad y ajusta giro y alza del dron
 function dirigir(dt, max) {
   const { izq, der } = mando, e = j.esquema, vista = preferencias.vista, lugar3 = vista === "lugar", inv = preferencias.invertir ? -1 : 1, s = preferencias.sensibilidad, gas = izq.y < 0 ? 0.72 * (1 + izq.y) : 0.72 + 0.28 * izq.y;
@@ -326,6 +340,7 @@ function dirigir(dt, max) {
     if (Math.abs(izq.y) > 0.05) j.lejos = entre(j.lejos + izq.y * 6 * dt, 1.4, 12.5);
     else if (j.busca) { const l = alAro.copy(j.busca).length(); if (alAro.dot(t2) / l > 0.955) j.lejos += (l - j.lejos) * Math.min(1, dt * 6); } // iguala la distancia de lo que miras
     j.blanco.copy(t2).multiplyScalar(j.lejos); limitar(j.blanco); quiero.copy(j.blanco).sub(j.pos).multiplyScalar(3.6).clampLength(0, max * 1.25);
+    if (j.busca && preferencias.ayuda < 2 && quiero.lengthSq() > 0.3) { alAro.copy(j.busca).sub(j.pos); const v = quiero.length(); if (alAro.length() < 2.4 && quiero.dot(alAro) / (v * alAro.length() || 1) > 0.2) quiero.lerp(alAro.setLength(v), preferencias.ayuda ? 0.3 : 0.6); }
     t1.copy(quiero); const g = t1.lengthSq() > 0.6 ? Math.atan2(-t1.x, -t1.z) : Math.atan2(-t2.x, -t2.z); j.giro += vuelta(g - j.giro) * Math.min(1, dt * 6); j.alza = 0; return;
   }
   if (e === "palancas") {
@@ -344,12 +359,12 @@ function dirigir(dt, max) {
   if (Math.abs(dg) < 2 && lejos > 0.25 && !(e === "palancas" && (lugar3 || vista === "arriba"))) j.giro += entre(dg, -0.8, 0.8) * a * 2.6 * dt;
   if (quiero.dot(alAro) / v > 0.25) quiero.lerp(t1.copy(alAro).multiplyScalar(v), a * 0.45);
   if (!alto) { const y = entre((j.busca.y - j.pos.y) * 3, -max * 0.6, max * 0.6); quiero.y += (y - quiero.y) * a * 0.8; }
-  quiero.multiplyScalar(1 - a * 0.45 * entre(Math.abs(dg) - 0.4, 0, 1));
+  quiero.multiplyScalar(1 - a * (lejos < 1.8 ? 0.85 : 0.5) * entre(Math.abs(dg) - 0.35, 0, 1));
 }
 function volarCuadro(dt) {
   j.t += dt; leer(); if (esquema() !== j.esquema) vestir(); llevarRonda(); j.amb.animar(j.t, dt);
   const r = j.ronda, seg = r.seg, practica = r.fase === "practica", juega = r.fase === "juego" || practica, vista = preferencias.vista, lugar3 = vista === "lugar", corre = juega && (practica || enCarrera()) && !j.meta && !j.fuera, pelea = r.fase === "juego" && !enCarrera();
-  j.pista.mover(seg, practica ? 0 : j.aros, corre || (r.fase === "listos" && enCarrera()), quieto); j.busca = corre ? j.pista.aroYa.position : null;
+  j.pista.mover(seg, practica ? 0 : j.aros, corre || (r.fase === "listos" && enCarrera()), quieto); j.busca = corre ? j.pista.aroYa.position : null; if (corre && preferencias.ayuda < 2 && !practica) j.busca = guia.fromArray(guiaSegura(j.pi, j.aros, j.pos.toArray(), j.vel.length(), seg));
   if (lugar3) mirarLugar(dt);
 
   // Energía, escudos y turbo
@@ -358,18 +373,21 @@ function volarCuadro(dt) {
   const rep = j.r.repara[j.juego]; if (rep && juega && !practica && j.sinGolpe > rep && j.escudos < j.r.escudos && puede) { j.escudos++; j.sinGolpe = 0; pintarEscudos(); }
 
   // Movimiento
-  const max = j.r.velocidad * (j.turbo ? tb.empuje : 1) * (j.impulso ? 1.7 : 1); viejo.copy(j.pos);
+  const max = j.r.velocidad * (j.turbo ? tb.empuje : 1) * (j.impulso ? 1.45 : 1); viejo.copy(j.pos);
   if (r.fase === "listos") { j.vel.set(0, 0, 0); arrastre(); j.giro = Math.atan2(-j.pi.salida.t[0], -j.pi.salida.t[2]); if (lugar3) j.lejos = j.pos.length(); }
   else if (j.caido || j.fuera) {
     j.vel.y -= 6 * dt; j.vel.x *= 0.97; j.vel.z *= 0.97; j.giro += dt * (j.pos.y > PISO + 0.2 ? 8 : 0); arrastre();
     if (j.caido && (j.caido -= dt) <= 0) { j.caido = 0; j.salvo = 2; j.escudos = j.r.escudos; j.energia = j.r.energia; salida(); pintarEscudos(); }
   } else if (j.preso) { arrastre(); j.vel.lerp(t1.set(0, 0.35, 0), Math.min(1, dt * 3)); j.giro += dt * 2; }
-  else { dirigir(dt, max); j.vel.lerp(quiero, 1 - Math.exp(-dt * j.r.respuesta)); if (j.impulso) j.vel.addScaledVector(frenteDron(t1), dt * 5); }
+  else { dirigir(dt, max); j.vel.lerp(quiero, 1 - Math.exp(-dt * j.r.respuesta));
+    // Sin derrape: va hacia donde apunta la nariz
+    if (!lugar3 && vista !== "arriba" && Math.abs(mando.der.x) < 0.1) { t1.set(Math.cos(j.giro), 0, -Math.sin(j.giro)); j.vel.addScaledVector(t1, -j.vel.dot(t1) * (1 - Math.exp(-dt * 5))); }
+    if (j.impulso) j.vel.addScaledVector(frenteDron(t1), dt * 3); }
   j.pos.addScaledVector(j.vel, dt); limitar(j.pos); j.camino += viejo.distanceTo(j.pos);
   const p = j.pos.toArray(), a = viejo.toArray();
   if (!j.caido && !j.fuera) {
     if (chocar(j.pos, j.vel, j.r.radio) > 1.1) { if (enCarrera()) choque("Chocaste"); else { j.sacude = 0.6; nota(160, 70, 0.12, "square", 0.1); } }
-    for (const t of j.pi.trampas) { if (t.tipo === "impulsor") { if (!j.impulso && cruza(a, p, t.p, t.t, 0.55)) { j.impulso = 1.2; nota(300, 1200, 0.3, "sawtooth", 0.09); chispas.estallar(j.pos, "#17c96b", 10); } } else if (toca(t, p, j.r.radio * 0.8, seg)) choque(t.tipo === "laser" ? "Tocaste el láser" : "Te dio la barrera"); }
+    for (const t of j.pi.trampas) { if (t.tipo === "impulsor") { if (!j.impulso && cruza(a, p, t.p, t.t, 0.55)) { j.impulso = 1; nota(300, 1200, 0.3, "sawtooth", 0.09); chispas.estallar(j.pos, "#17c96b", 10); } } else if (toca(t, p, j.r.radio * 0.8, seg)) choque(t.tipo === "laser" ? "Tocaste el láser" : "Te dio la barrera"); }
   }
   if (corre && (!practica || j.practica === 2)) { const i = practica ? 0 : j.aros; if (cruza(a, p, centroAro(j.pi, i, seg), j.pi.aros[i % AROS].t, j.r.hueco)) { if (practica) { j.aros = 1; chispas.estallar(j.pos, "#f0381e", 16); } else pasarAro(); } }
   j.sinCapsula -= dt; capsula.visible = pelea && j.sinCapsula < 0; if (capsula.visible) { capsula.rotation.set(0.35, j.t * 1.5, 0); if (!j.caido && j.pos.distanceTo(capsula.position) < j.r.radio + 0.45) { j.capsulas++; j.sinCapsula = 7; j.energia = j.r.energia; j.escudos = Math.min(j.r.escudos, j.escudos + 1); pintarEscudos(); chispas.estallar(j.pos, "#2fcf9f", 14); avisar("Energía llena y un escudo más"); nota(400, 1200, 0.25, "sine", 0.16); ponerCapsula(); } }
@@ -382,7 +400,7 @@ function volarCuadro(dt) {
   if (!lugar3) colocarOjo(vista, ojo, { pos: j.pos, vel: j.vel, giro: j.giro, alza: j.alza, rollo: j.rollo, escala: j.r.escala }, dt, j.pi.obst, j.corte); j.corte = false;
   ajustarLente(vista, ojo, j.conVideo ? $("video") : null, preferencias.lente, j.turbo || j.impulso > 0, dt); ojo.updateMatrixWorld();
 
-  for (const x of rivales.values()) moverRival(x, dt, seg, practica);
+  for (const x of [...rivales.values()]) if (!x.bot && x.visto > 7) { avisar(`Se desconectó ${nombreDe(x)}`); mudos.set(x.id, x.datos); quitarRival(x.id); } else moverRival(x, dt, seg, practica);
   if (mando.pulso) disparar(); armas.mover(dt, armas.vivos.length ? blancos() : [], j.pi.obst, alDar);
   son.motor(j.vel.length(), j.turbo, j.caido > 0 || j.fuera);
 
@@ -444,7 +462,7 @@ function cuadro(ms) {
   requestAnimationFrame(cuadro); const real = ms - antes, dt = Math.min(0.05, Math.max(0.001, real / 1000)); 
   if (j) {
     antes = ms; if (j.pausa) { j.t0 += real; return; }
-    vigilar(real); volarCuadro(dt); if (!j) return; chispas.mover(dt); if (j.conVideo) pintor.setClearColor(j.amb.tinte, 0.1); else pintor.setClearColor("#000", 0);
+    vigilar(real); volarCuadro(dt); if (!j) return; chispas.mover(dt); if (j.conVideo) pintor.setClearColor("#0a0508", 0.28); else pintor.setClearColor("#000", 0);
     pintor.clear(); pintor.setViewport(0, 0, innerWidth, innerHeight); pintor.render(mundo, ojo); return;
   }
   if ((par = !par) && !arrastrando) return; antes = ms; // en el taller basta la mitad de los cuadros: menos calor y batería
@@ -477,17 +495,18 @@ preparar({ turbo: saltar, vista: () => cambiarVista(siguienteVista(preferencias.
 addEventListener("resize", medir);
 document.addEventListener("visibilitychange", () => { son.dormir(document.hidden || !j); if (document.hidden) { soltarTodo(); if (j && preferencias.modo === "solo" && !$("ajustes").open) abrirAjustes(); } else if (j && imagen) $("video").play().catch(() => {}); });
 
-const UNA_DE = { modo: ["solo", "online"], juego: JUEGOS, control: ["apuntar", "palancas", "volante"], vista: VISTAS.map(([k]) => k), ambiente: AMBIENTES.map((_, i) => i), ayuda: [0, 1, 2] };
+const UNA_DE = { modo: ["solo", "online"], juego: JUEGOS, control: ["apuntar", "palancas", "volante"], vista: VISTAS.map(([k]) => k), ambiente: ORDEN_AMBIENTES, ayuda: [0, 1, 2] };
 for (const k in UNA_DE) if (!UNA_DE[k].includes(preferencias[k])) preferencias[k] = UNA_DE[k][0];
 for (const [k, a, b] of [["sensibilidad", 0.5, 1.8], ["botones", 0.8, 1.3], ["lente", 54, 80]]) preferencias[k] = entre(preferencias[k], a, b);
-$("ambientes").innerHTML = AMBIENTES.map((n, i) => `<label><input type="radio" name="ambiente" value="${i}" id="a-${i}"><span>${n}</span></label>`).join("");
+$("ambientes").innerHTML = ORDEN_AMBIENTES.map((i) => `<label><input type="radio" name="ambiente" value="${i}" id="a-${i}"><span>${AMBIENTES[i]}</span></label>`).join("");
 $("sala").value = preferencias.sala = preferencias.sala.slice(0, 20);
 const pintarSalida = () => { for (const k of ["modo", "juego", "control", "ambiente"]) for (const r of document.getElementsByName(k)) r.checked = r.value === String(preferencias[k]); $("fila-sala").hidden = preferencias.modo !== "online"; };
 $("salida").addEventListener("change", (e) => { if (e.target.type !== "radio") return; const k = e.target.name; preferencias[k] = k === "ambiente" ? Number(e.target.value) : e.target.value; guardar("preferencias", preferencias); pintarSalida(); });
 $("sala").addEventListener("input", (e) => { preferencias.sala = e.target.value; guardar("preferencias", preferencias); });
+$("seguir-asi").addEventListener("click", () => document.body.classList.add("asi"));
 const abrirSalida = (t = "") => { $("problema").textContent = t; pintarSalida(); $("salida").showModal(); $("salida").scrollTop = 0; };
 $("a-volar").addEventListener("click", () => abrirSalida()); $("cerrar-salida").addEventListener("click", () => $("salida").close()); $("con-camara").addEventListener("click", () => volar(true)); $("sin-camara").addEventListener("click", () => { if (preferencias.vista === "lugar") preferencias.vista = "persecucion"; volar(false); });
 
-medir(); abrirTaller(mostrar); mostrar(diseno); $("a-volar").disabled = false; $("a-volar").textContent = "Volar"; requestAnimationFrame(cuadro);
+document.fonts?.load('80px "Sedgwick Ave Display"').catch(() => {}); medir(); abrirTaller(mostrar); mostrar(diseno); $("a-volar").disabled = false; $("a-volar").textContent = "Volar"; requestAnimationFrame(cuadro);
 if (memoria.sacar("enjambre.volver")) abrirSalida("Permiso listo. Toca «Volar con la cámara» otra vez.");
 window.Enjambre = { partida: () => j, rivales, ojo, mirada, sensor, mando, armas, calidad, pintor, mundo, chocar: choque, alDar, preferencias, vista: cambiarVista }; // para las pruebas

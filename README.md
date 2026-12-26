@@ -77,3 +77,34 @@ La app usa el conector de Croma de quien la abre. En esta instalación el conect
 - Horarios y recorridos: datos abiertos de TransMilenio S.A. (GTFS).
 - En vivo: Croma.
 - Mapa: © OpenStreetMap, OpenMapTiles y OpenFreeMap. Dibujado con MapLibre GL JS.
+
+# Enjambre
+
+Juego de drones en realidad aumentada para celular (carpeta `drones/`). Se juega acostado, en Safari o Chrome.
+
+- **Taller:** estilo, tamaño, mejoras, turbos, armas y módulos. Se compran con tuercas que se ganan volando. Se guarda en el navegador.
+- **Carrera:** 30 aros en 3 vueltas, con barreras, láseres e impulsores. Tres choques y quedas fuera.
+- **Batalla:** cinco armas (Pulso, Prisma, Burbuja, Vórtice y Bumerán), escudos y cápsulas de energía.
+- **Solo** contra dos rivales del juego u **Online** por sala. Siete ambientes.
+- **Vistas:** tu lugar (cámara), persecución, desde el dron y desde arriba.
+- **Controles:** apuntar, palancas, volante, control Bluetooth y teclado (V vista, C centrar, P pausa).
+
+La cámara solo se muestra en pantalla: la imagen no se guarda ni se envía. El dron sigue el giro del celular, no los pasos,
+y no reconoce paredes ni muebles.
+
+| Archivo | Qué hace |
+|---|---|
+| `drones/reglas.js` | Reglas puras: circuito, trampas, rondas, precios y revisión de datos ajenos |
+| `drones/juego.js` | Une todo: partida, cámara, rivales, marcador y dibujo |
+| `drones/controles.js`, `vistas.js` | Toques, sensores, control Bluetooth; las cuatro cámaras |
+| `drones/dron.js`, `pista.js`, `armas.js`, `ambientes.js` | Modelos 3D |
+| `drones/taller.js`, `sonido.js`, `red.js` | Menú y guardado, sonidos, sala en vivo |
+
+No hay servidor que mande: el circuito y las trampas salen de la hora y una semilla, así que todos ven lo mismo, y cada
+celular decide los golpes que recibe. Alguien con conocimientos podría hacer trampa en su propio puntaje.
+
+```bash
+node drones/pruebas/reglas.prueba.js
+node drones/pruebas/juego.prueba.js            # todo, en Chromium (requiere Playwright)
+node drones/pruebas/juego.prueba.js "online"   # solo las que tengan esa palabra
+```

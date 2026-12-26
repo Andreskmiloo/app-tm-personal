@@ -14,7 +14,7 @@ diseno.modulos = diseno.modulos.filter((m) => garaje.modulos.includes(m));
 if (!garaje.turbos.includes(diseno.turbo)) diseno.turbo = 0;
 if (!garaje.armas.includes(diseno.arma)) diseno.arma = 0;
 export const preferencias = {
-  modo: "solo", sala: "", juego: "carrera", ambiente: 4, control: "apuntar", vista: "lugar", ayuda: 0,
+  modo: "solo", sala: "", juego: "carrera", ambiente: 6, control: "apuntar", vista: "lugar", ayuda: 0,
   sensibilidad: 1, botones: 1, lente: 66, zurdo: false, invertir: false, vibrar: true, sonido: true, practica: false,
 };
 { // lo guardado solo entra si es del mismo tipo que el valor de fábrica
@@ -115,7 +115,7 @@ export function abrirTaller(cambio) {
     for (const k in ESTILO) if (k !== "tamano") diseno[k] = al(ESTILO[k].length);
     diseno.cuerpo = al(COLORES.length);
     diseno.detalle = (diseno.cuerpo + 1 + al(COLORES.length - 1)) % COLORES.length;
-    diseno.luces = al(9); // sin gris ni carbón: las luces deben verse
+    diseno.luces = [0, 1, 2, 3, 4, 5, 7, 8, 9, 12][al(10)]; // sin tonos apagados: las luces deben verse
     aplicar();
   });
   pintar();

@@ -3,7 +3,7 @@ import * as T from "./tres.js";
 import { COLORES, TAMANOS } from "./reglas.js";
 
 export const tono = (() => { // tres escalones de luz, como dibujo animado
-  const t = new T.DataTexture(new Uint8Array([120, 195, 255]), 3, 1, T.RedFormat);
+  const t = new T.DataTexture(new Uint8Array([70, 150, 255]), 3, 1, T.RedFormat);
   t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true;
   return t;
 })();
@@ -27,8 +27,8 @@ export const dibujado = (geo, color, borde = true) => {
 
 // Junta todas las piezas quietas de un grupo en tres mallas como mucho (con luz, planas y contorno).
 // Es lo que más ayuda en el celular: cada malla suelta es una orden de dibujo. Lo marcado "vivo" no se toca.
-const matToon = new T.MeshToonMaterial({ vertexColors: true, gradientMap: tono }), matPlano = new T.MeshBasicMaterial({ vertexColors: true });
-export function fundir(raiz, grosor = 0.018) {
+const matToon = new T.MeshToonMaterial({ vertexColors: true, gradientMap: tono }), matMetal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.3 }), matPlano = new T.MeshBasicMaterial({ vertexColors: true });
+export function fundir(raiz, grosor = 0.018, { metal = false, sombra = false } = {}) {
   raiz.updateMatrixWorld(true);
   const inv = raiz.matrixWorld.clone().invert(), cubos = { toon: [], plano: [], tinta: [] }, fuera = [];
   const andar = (x) => {
@@ -55,7 +55,7 @@ export function fundir(raiz, grosor = 0.018) {
     }
     const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.BufferAttribute(pos, 3)); geo.setAttribute("normal", new T.BufferAttribute(nor, 3));
     if (col) geo.setAttribute("color", new T.BufferAttribute(col, 3)); geo.setIndex(new T.BufferAttribute(ind, 1));
-    const m = new T.Mesh(geo, k === "tinta" ? tintaDe(grosor) : k === "toon" ? matToon : matPlano); m.userData.fundida = true; raiz.add(m);
+    const m = new T.Mesh(geo, k === "tinta" ? tintaDe(grosor) : k === "toon" ? (metal ? matMetal : matToon) : matPlano); m.castShadow = sombra && k === "toon"; raiz.add(m);
   }
   return raiz;
 }
@@ -63,10 +63,14 @@ export function vaciar(g) { // saca un grupo de la escena y libera su memoria
   g.removeFromParent();
   g.traverse((x) => {
     x.geometry?.dispose(); const m = x.material;
-    if (m && !m.userData.tinta && m !== matToon && m !== matPlano) { m.map?.dispose(); m.dispose(); }
+    if (m && !m.userData.tinta && m !== matToon && m !== matPlano && m !== matMetal) { m.map?.dispose(); m.dispose(); }
     if (x.isInstancedMesh) x.dispose();
   });
 }
+
+// Mancha de luz suave: neón bajo el dron, farolas y focos
+export const brillo = (() => { let t; return () => { if (t) return t; const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.35, "rgba(255,255,255,.45)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); t = new T.CanvasTexture(c); return t; }; })();
+export const matBrillo = (color, o = 1) => new T.MeshBasicMaterial({ map: brillo(), color, transparent: true, opacity: o, blending: T.AdditiveBlending, depthWrite: false, fog: false });
 
 const PI = Math.PI;
 const lienzo = (w, h, pintar) => {
@@ -104,10 +108,8 @@ export function crearDron(d) {
   const color = (i) => COLORES[i][1];
   const toon = (c) => (new T.MeshToonMaterial({ color: c, gradientMap: tono }));
   const plano = (o) => (new T.MeshBasicMaterial(o));
-  const mCuerpo = (new T.MeshToonMaterial({
-    map: (pintarPatron(d.patron, color(d.cuerpo), color(d.detalle))), gradientMap: tono,
-  }));
-  const mDet = toon(color(d.detalle)), mBase = toon(color(d.cuerpo)), mNegro = toon("#33302b");
+  const mCuerpo = new T.MeshStandardMaterial({ map: pintarPatron(d.patron, color(d.cuerpo), color(d.detalle)), metalness: 0.55, roughness: 0.24 });
+  const mDet = toon(color(d.detalle)), mBase = toon(color(d.cuerpo)), mNegro = toon("#26262c");
   const mLuz = plano({ color: color(d.luces) });
   const mDisco = plano({ color: color(d.detalle), transparent: true, opacity: 0.22, side: T.DoubleSide, depthWrite: false });
 
@@ -122,7 +124,8 @@ export function crearDron(d) {
   const gCuerpo = new T.SphereGeometry(1, 28, 18); gCuerpo.scale(rx, 0.135, rz);
   const p = gCuerpo.attributes.position, uv = gCuerpo.attributes.uv;
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / rx / 2 + 0.5, 0.5 - p.getZ(i) / rz / 2);
-  pieza(gCuerpo, mCuerpo);
+  pieza(gCuerpo, mCuerpo).castShadow = true;
+  const neon = new T.Mesh(new T.PlaneGeometry(1.9, 1.9).rotateX(-PI / 2), matBrillo(color(d.luces), 0.55)); neon.position.y = -0.2; nave.add(neon);
   // Visera con cara
   const gCara = new T.SphereGeometry(1, 20, 12, PI * 1.5 - 0.95, 1.9, PI * 0.3, PI * 0.36);
   gCara.scale(rx * 1.05, 0.142, rz * 1.05);
@@ -202,7 +205,7 @@ export function crearDron(d) {
 
   const grosor = 0.004 + 0.008 / escala;
   helices.forEach(({ h }) => fundir(h)); if (gira) fundir(gira, grosor);
-  fundir(nave, grosor);
+  fundir(nave, grosor, { metal: true, sombra: true });
 
   return {
     grupo, nave,

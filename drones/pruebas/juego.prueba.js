@@ -22,7 +22,7 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const afirmar = (x, t) => { if (!x) throw new Error(t); };
 let nav, bien = 0; const fallas = [], errores = [];
 const libs = new Map(); // three.js y letras: se bajan con curl, que sí conoce el proxy de esta máquina
-async function abrir({ ancho = 393, alto = 852, camara = true, sala = true, prefs = {}, garaje, contexto, sensores = false } = {}) {
+async function abrir({ ancho = 852, alto = 340, camara = true, sala = true, prefs = {}, garaje, contexto, sensores = false } = {}) {
   const cx = contexto ?? await nav.newContext({ viewport: { width: ancho, height: alto }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, permissions: camara ? ["camera"] : [] });
   if (!contexto) {
     await cx.route(/^https:/, (r) => { const u = r.request().url(); try { if (!libs.has(u)) libs.set(u, execFileSync("curl", ["-sfL", "--max-time", "30", "-A", "Mozilla/5.0 Chrome/140", u], { maxBuffer: 1e8 })); return r.fulfill({ body: libs.get(u), headers: { "content-type": /\.js/.test(u) ? "text/javascript" : /css2/.test(u) ? "text/css" : "font/woff2", "access-control-allow-origin": "*" } }); } catch { return r.abort(); } });

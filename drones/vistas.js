@@ -26,7 +26,7 @@ export function colocarOjo(vista, ojo, nave, dt, obst, corte) {
     meta.set(nave.pos.x * 0.8, alto, nave.pos.z * 0.8 - 1.2 + alto * 0.32); ojo.position.lerp(meta, corte ? 1 : 1 - Math.exp(-dt * 4)); q.setFromEuler(eu.set(-1.26, 0, 0, "YXZ")); ojo.quaternion.copy(q);
   }
 }
-const ANGULO = { lugar: [68, 54], persecucion: [74, 58], dron: [96, 76], arriba: [60, 50] };
+const ANGULO = { lugar: [68, 54], persecucion: [74, 62], dron: [96, 80], arriba: [60, 50] };
 // Lente: en "Tu lugar" con cámara iguala el ángulo de la imagen real; en las otras se abre un poco con el turbo
 export function ajustarLente(vista, ojo, video, gradosLente, turbo, dt) {
   abre += ((turbo && vista !== "lugar" && vista !== "arriba" ? 9 : 0) - abre) * Math.min(1, dt * 6);

@@ -3,7 +3,7 @@
 export const COLORES = [
   ["Tomate", "#f0381e"], ["Mandarina", "#ff8a1f"], ["Limón", "#ffd21f"], ["Lima", "#8fd422"],
   ["Menta", "#2fcf9f"], ["Cielo", "#2fa8f0"], ["Azul", "#2747e0"], ["Uva", "#7a35d6"],
-  ["Chicle", "#ff5fa8"], ["Blanco", "#ffffff"], ["Gris", "#8b9096"], ["Carbón", "#24262b"],
+  ["Chicle", "#ff5fa8"], ["Blanco", "#ffffff"], ["Plata", "#aeb4bd"], ["Negro", "#1b1b20"], ["Oro", "#f2b632"], ["Sangre", "#b30d18"],
 ];
 
 // Cada opción de estilo y sus valores. El número guardado es la posición en la lista.
@@ -18,7 +18,8 @@ export const ESTILO = {
 };
 
 export const JUEGOS = ["carrera", "batalla"];
-export const AMBIENTES = ["Juguetes", "Selva", "Espacio", "Océano", "Estadio", "Fábrica"];
+export const AMBIENTES = ["Juguetes", "Selva", "Espacio", "Océano", "Estadio", "Fábrica", "Calle"];
+export const ORDEN_AMBIENTES = [6, 4, 5, 2, 3, 1, 0]; // como se muestran en el menú
 export const AROS = 10, VUELTAS = 3, META = AROS * VUELTAS;
 // escala del modelo, radio de choque en metros y cuánto cambia el vuelo
 export const TAMANOS = [
@@ -73,7 +74,7 @@ const texto = (v, largo) =>
 
 export const DISENO_INICIAL = {
   nombre: "", tamano: 1, forma: 0, helices: 0, patron: 1, cara: 1, accesorio: 1, estela: 1,
-  cuerpo: 0, detalle: 9, luces: 2,
+  cuerpo: 11, detalle: 0, luces: 12,
   motor: 1, bateria: 1, agilidad: 1, turbo: 0, arma: 0, modulos: [],
 };
 
@@ -174,7 +175,7 @@ export function pista(sem, juego = "carrera") {
   const mezcla = ["barrera", "laser", "impulsor", "barrera", "laser", "impulsor"];
   for (let i = 5; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [mezcla[i], mezcla[k]] = [mezcla[k], mezcla[i]]; }
   // Los tres primeros tramos van limpios para tomar ritmo
-  const trampas = juego === "carrera" ? mezcla.map((tipo, i) => ({ tipo, ...marco((i + 3 + 1.1) / AROS), fase: r() * TAU, w: (r() < 0.5 ? 1 : -1) * TAU / (3 + r() * 0.8) })) : [];
+  const trampas = juego === "carrera" ? mezcla.map((tipo, i) => ({ tipo, antesDe: i + 4, ...marco((i + 3 + 1.1) / AROS), fase: r() * TAU, w: (r() < 0.5 ? 1 : -1) * TAU / (3 + r() * 0.8) })) : [];
 
   // Obstáculos flotantes: cerca de la pista de carreras, nunca encima
   const curva = Array.from({ length: 120 }, (_, i) => en(i / 120)), obst = [], quiero = juego === "batalla" ? 8 : 5;
@@ -213,6 +214,17 @@ export function toca(t, p, radio, seg) {
     return alTramo(p, t.p, punta) < 0.07 + radio;
   }
   return t.tipo === "laser" && estadoLaser(t, seg) === "si" && alTramo(p, mas3(t.p, t.lado, -RAYO), mas3(t.p, t.lado, RAYO)) < 0.04 + radio;
+}
+// Punto hacia el que conviene volar: el aro, o el lado libre de la trampa que haya antes. Lo usa la ayuda de vuelo.
+export function guiaSegura(pi, hechos, pos, rapidez, seg) {
+  const i = hechos % AROS, a = pi.aros[i], c = centroAro(pi, i, seg + 0.15), falta = punto3(resta3(pos, c), a.t);
+  for (const t of pi.trampas) {
+    if (t.tipo === "impulsor" || t.antesDe !== i) continue; const d = resta3(pos, t.p), al = punto3(d, t.t); if (al > 0.15 || al < -1.7 || largo3(d) > 1.9) continue;
+    if (t.tipo === "laser") return mas3(mas3(t.p, t.alto, 0.52), t.t, 0.35);
+    const an = anguloBarrera(t, seg + Math.min(0.8, Math.max(0, -al) / Math.max(1.2, rapidez))); return mas3(mas3(mas3(t.p, t.lado, -Math.cos(an) * 0.62), t.alto, -Math.sin(an) * 0.62), t.t, 0.35);
+  }
+  // Se pasó sin cruzarlo: lo cruza de vuelta, que también vale. Si no, apunta un poco más allá para cruzarlo derecho
+  return falta > 0.12 ? mas3(c, a.t, -0.5) : falta > -0.8 ? mas3(c, a.t, 0.6) : mas3(c, a.t, -0.3);
 }
 // ¿Pasó de un lado al otro del disco entre dos cuadros?
 export function cruza(antes, ahora, centro, normal, radio) {

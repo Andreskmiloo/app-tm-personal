@@ -3,15 +3,23 @@
 <head>
 <meta charset="utf-8">
 <title>Enjambre</title>
-<meta name="claude:search" content="Enjambre es un juego de drones en realidad aumentada para celular. La persona arma su dron en un taller, con estilo, mejoras, turbos, armas y módulos, y lo vuela sobre la imagen de su cámara o dentro de pistas 3D, en carreras de aros y batallas. Se juega solo contra rivales del juego u online en una sala. Se ve como una caja de juguete amarilla, con drones de caricatura.">
+<meta name="claude:search" content="Enjambre es un juego de drones en realidad aumentada para celular. La persona arma su dron en un taller, con estilo, mejoras, turbos, armas y módulos, y lo vuela sobre la imagen de su cámara o dentro de pistas 3D, en carreras de aros y batallas. Se juega solo contra rivales del juego u online en una sala. Se juega con el celular acostado y se ve como una calle de noche, en negro, rojo y dorado, con grafitis y drones tuneados.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Racing+Sans+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Sedgwick+Ave+Display&display=swap">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<div id="sol"></div>
+<svg id="pared" viewBox="0 0 852 393" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <pattern id="ladrillo" width="64" height="32" patternUnits="userSpaceOnUse"><path fill="#121215" d="M0 0h64v32H0z"/><path fill="#1b1a1e" d="M1 1h62v14H1zM-31 17h62v14h-62zM33 17h62v14H33z"/></pattern>
+    <radialGradient id="foco" cx=".22" cy=".45" r=".5"><stop offset="0" stop-color="#d9121f" stop-opacity=".62"/><stop offset=".5" stop-color="#7d0711" stop-opacity=".3"/><stop offset="1" stop-color="#050506" stop-opacity=".75"/></radialGradient>
+  </defs>
+  <path fill="url(#ladrillo)" d="M0 0h852v393H0z"/>
+  <g fill="none" stroke="#f2b632" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" opacity=".55"><path d="M96 118 84 66l38 28 34-44 32 44 40-26-14 50z"/><path d="M92 136h126" stroke="#d9121f"/><path d="M110 136v34M150 136v58M196 136v22" stroke="#d9121f" stroke-width="5"/></g>
+  <path fill="url(#foco)" d="M0 0h852v393H0z"/>
+</svg>
 <video id="video" playsinline muted autoplay hidden></video>
 <canvas id="lienzo"></canvas>
 
@@ -27,7 +35,7 @@
     <div class="nombre">
       <label for="nombre">Nombre</label>
       <input id="nombre" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Bautiza tu dron">
-      <button id="azar" class="suave">Al azar</button>
+      <button id="azar">Al azar</button>
     </div>
     <div id="pestanas" role="tablist" aria-label="Taller">
       <button role="tab" id="p-estilo" data-p="estilo" aria-controls="panel">Estilo</button>
@@ -43,36 +51,41 @@
 
 <dialog id="salida" aria-labelledby="salida-t">
   <h2 id="salida-t">¿Cómo vuelas?</h2>
-  <fieldset class="dos">
-    <legend>Partida</legend>
-    <label><input type="radio" name="modo" value="solo" id="modo-solo"><span><b>Solo</b>Contra dos rivales del juego</span></label>
-    <label><input type="radio" name="modo" value="online" id="modo-online"><span><b>Online</b>Con quien entre a tu sala</span></label>
-  </fieldset>
-  <div id="fila-sala"><label for="sala">Sala <small>Usen la misma palabra. El primero en entrar decide juego y ambiente</small></label><input id="sala" maxlength="20" autocomplete="off" autocapitalize="none" placeholder="abierta"></div>
-  <fieldset class="dos">
-    <legend>Juego</legend>
-    <label><input type="radio" name="juego" value="carrera" id="j-carrera"><span><b>Carrera</b>30 aros con trampas. Tres choques y quedas fuera</span></label>
-    <label><input type="radio" name="juego" value="batalla" id="j-batalla"><span><b>Batalla</b>Tumba drones con el arma que elijas</span></label>
-  </fieldset>
-  <fieldset class="tres"><legend>Ambiente</legend><div id="ambientes"></div></fieldset>
-  <fieldset class="tres">
-    <legend>Control</legend>
-    <div>
-      <label><input type="radio" name="control" value="apuntar"><span>Apuntar</span></label>
-      <label><input type="radio" name="control" value="palancas"><span>Palancas</span></label>
-      <label><input type="radio" name="control" value="volante"><span>Volante</span></label>
-    </div>
-  </fieldset>
-  <p id="problema" role="status"></p>
-  <button id="con-camara" class="fuerte">Volar con la cámara</button>
-  <button id="sin-camara" class="suave">Volar sin cámara</button>
-  <button id="cerrar-salida" class="enlace">Volver al taller</button>
+  <div class="hoja">
+    <fieldset class="dos">
+      <legend>Partida</legend>
+      <label><input type="radio" name="modo" value="solo"><span><b>Solo</b>Contra dos rivales del juego</span></label>
+      <label><input type="radio" name="modo" value="online"><span><b>Online</b>Con quien entre a tu sala</span></label>
+    </fieldset>
+    <fieldset class="dos">
+      <legend>Juego</legend>
+      <label><input type="radio" name="juego" value="carrera"><span><b>Carrera</b>30 aros con trampas</span></label>
+      <label><input type="radio" name="juego" value="batalla"><span><b>Batalla</b>Tumba a los demás</span></label>
+    </fieldset>
+    <div id="fila-sala" class="ancho"><label for="sala">Sala <small>Usen la misma palabra. El primero en entrar decide juego y ambiente</small></label><input id="sala" maxlength="20" autocomplete="off" autocapitalize="none" placeholder="abierta"></div>
+    <fieldset class="tres ancho"><legend>Ambiente</legend><div id="ambientes"></div></fieldset>
+    <fieldset class="tres ancho">
+      <legend>Control</legend>
+      <div>
+        <label><input type="radio" name="control" value="apuntar"><span>Apuntar</span></label>
+        <label><input type="radio" name="control" value="palancas"><span>Palancas</span></label>
+        <label><input type="radio" name="control" value="volante"><span>Volante</span></label>
+      </div>
+    </fieldset>
+  </div>
   <p class="nota">Juega en un lugar despejado y sin caminar. La imagen de tu cámara no sale de tu teléfono.</p>
+  <div class="acciones">
+    <p id="problema" role="status"></p>
+    <button id="con-camara" class="fuerte">Volar con cámara</button>
+    <button id="sin-camara">Volar en 3D</button>
+    <button id="cerrar-salida">Volver al taller</button>
+  </div>
 </dialog>
 
 <dialog id="ajustes" aria-labelledby="ajustes-t">
   <h2 id="ajustes-t">Ajustes</h2>
-  <button id="aj-seguir" class="fuerte">Listo</button>
+  <div class="hoja">
+  <div>
   <fieldset class="lista">
     <legend>Control</legend>
     <label><input type="radio" name="aj-control" value="apuntar"><span><b>Apuntar</b>El dron va a donde mira el celular</span></label>
@@ -87,6 +100,8 @@
       <label><input type="radio" name="aj-ayuda" value="2"><span>Pro</span></label>
     </div>
   </fieldset>
+  </div>
+  <div>
   <label class="deslizar" for="aj-sensibilidad">Sensibilidad <input type="range" id="aj-sensibilidad" min="0.5" max="1.8" step="0.05"></label>
   <label class="deslizar" for="aj-botones">Tamaño de los botones <input type="range" id="aj-botones" min="0.8" max="1.3" step="0.05"></label>
   <label class="deslizar" for="aj-lente">Ajuste de la cámara <small>Si los aros se resbalan al girar el celular, muévelo hasta que se queden quietos</small><input type="range" id="aj-lente" min="54" max="80" step="1"></label>
@@ -94,11 +109,17 @@
   <label class="marca"><input type="checkbox" id="aj-invertir"> Invertir subir y bajar</label>
   <label class="marca"><input type="checkbox" id="aj-vibrar"> Vibración <small>No disponible en iPhone</small></label>
   <label class="marca"><input type="checkbox" id="aj-sonido"> Sonido</label>
-  <button id="aj-practica" class="suave">Repetir la práctica</button>
-  <button id="aj-salir" class="suave">Salir al taller</button>
+  </div>
+  </div>
+  <div class="acciones">
+    <button id="aj-seguir" class="fuerte">Listo</button>
+    <button id="aj-practica">Repetir práctica</button>
+    <button id="aj-salir">Salir al taller</button>
+  </div>
 </dialog>
 
 <div id="vuelo" hidden>
+  <div id="sombra"></div>
   <div id="mirar"></div>
   <div class="zona" id="zona-izq"><div class="base" id="base-izq"><i></i></div><span id="nombre-izq">Acelerar</span></div>
   <div class="zona" id="zona-der"><div class="base" id="base-der"><i></i></div><span>Moverse</span></div>
@@ -122,6 +143,13 @@
   <button id="centrar" class="toque">Centrar</button>
   <button id="turbo" class="accion">Turbo</button>
   <button id="pulso" class="accion">Pulso</button>
+</div>
+
+<div id="girar">
+  <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="22" width="24" height="38" rx="4" opacity=".5"/><rect x="22" y="36" width="38" height="24" rx="4"/><path d="M36 10a18 18 0 0 1 16 16m-6-3 6 4 4-6"/></svg>
+  <h2>Gira el celular</h2>
+  <span>Enjambre se juega acostado. Si no gira, quita el bloqueo de rotación.</span>
+  <button id="seguir-asi">Seguir en vertical</button>
 </div>
 
 <script>
