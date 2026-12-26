@@ -281,7 +281,7 @@ function pintarEscudos() { $("escudos").replaceChildren(...Array.from({ length: 
 
 // ---- Práctica: tres pasos cortos, una sola vez
 const PASOS = [
-  () => ["palancas", "mixto"].includes(esquema()) ? "Mantén Avanzar. Las flechas giran" : esquema() === "inclinar" ? "Inclina el celular hacia adelante para avanzar" : esquema() === "volante" ? "Mantén Avanzar y gira el celular como un volante" : preferencias.vista === "lugar" ? "Tu dron va hacia donde miras. Muévelo" : "Mantén Avanzar y dirige girando el celular",
+  () => ["palancas", "mixto"].includes(esquema()) ? "Mantén Avanzar. Las flechas giran" : esquema() === "inclinar" ? "Inclina el celular hacia adelante para avanzar" : esquema() === "volante" ? "Mantén Avanzar y gira el celular como un timón" : preferencias.vista === "lugar" ? "Tu dron va hacia donde miras. Muévelo" : "Mantén Avanzar y dirige girando el celular",
   () => "Ahora cruza el aro rojo", () => j.r.turbo.salto ? "Toca Salto" : "Mantén Turbo",
 ];
 function practicar() {
@@ -295,9 +295,12 @@ function empezarPractica() { j.practica = 1; j.camino = 0; j.pasoT = j.t; j.prac
 // ---------- Entrar y salir ----------
 const CON_PALANCAS = ["palancas", "mixto", "inclinar"]; // botones o inclinación: frente, reversa y giro
 const esquema = () => mando.conPad || (["volante", "inclinar", "mixto"].includes(preferencias.control) && !sensor.hay) ? "palancas" : preferencias.control;
+const conGiro = (e) => sensor.hay && ["volante", "apuntar", "inclinar"].includes(e); // el celular dirige: bastan dos pedales
 const gdesvio = () => { const d = desvio(), k = preferencias.gsens; return { giro: d.giro * k * (preferencias.ginvertir ? -1 : 1), rollo: d.rollo * k * (preferencias.ginvertir ? -1 : 1), alza: d.alza * k }; };
 function vestir() { // la pantalla muestra solo los controles que sirven
-  const e = esquema(); if (j) j.esquema = e; $("vuelo").className = `${e === "mixto" ? "palancas mixto" : e} ${j?.juego ?? preferencias.juego} v-${preferencias.vista}${preferencias.zurdo ? " zurdo" : ""}${j?.practica ? " practica" : ""}`; $("vuelo").style.setProperty("--e", preferencias.botones);
+  const e = esquema(), giro = conGiro(e); if (j) { j.esquema = e; j.congiro = giro; } mando.pedalesDeAltura = giro && e === "inclinar";
+  $("acelera").textContent = mando.pedalesDeAltura ? "Sube" : "Avanzar"; $("freno").textContent = mando.pedalesDeAltura ? "Baja" : e === "apuntar" && preferencias.vista === "lugar" ? "Reversa" : "Freno";
+  $("vuelo").className = `${e === "mixto" ? "palancas mixto" : e}${giro ? " congiro" : ""} ${j?.juego ?? preferencias.juego} v-${preferencias.vista}${preferencias.zurdo ? " zurdo" : ""}${j?.practica ? " practica" : ""}`; $("vuelo").style.setProperty("--e", preferencias.botones);
   if (j) { $("turbo").textContent = j.r.turbo.salto ? "Salto" : "Turbo"; $("pulso").textContent = j.r.arma.nombre; }
 }
 async function volar(conCamara) {
@@ -335,7 +338,7 @@ const t1 = V(), t2 = V(), quiero = V(), alAro = V(), viejo = V(), guia = V();
 // Adónde quiere ir el jugador: devuelve una velocidad y ajusta giro y alza del dron
 function dirigir(dt, max) {
   const { izq, der } = mando, e = j.esquema, vista = preferencias.vista, lugar3 = vista === "lugar", inv = preferencias.invertir ? -1 : 1, s = preferencias.sensibilidad, atras = der.y < -0.05, gas = atras ? der.y * 0.6 : Math.max(der.y, preferencias.autoavance ? 0.72 : 0);
-  let alto = false; // el jugador está mandando la altura a mano
+  j.ritmo = j.r.respuesta; let alto = false; // el jugador está mandando la altura a mano
   if (e === "apuntar" && lugar3) {
     t2.set(0, 0, -1).applyQuaternion(mirada.q);
     if (Math.abs(der.y) > 0.05) j.lejos = entre(j.lejos + der.y * 6 * dt, 1.4, 12.5);
@@ -351,13 +354,17 @@ function dirigir(dt, max) {
     if (!lugar3 && vista !== "arriba") j.giro -= (izq.x * 2.5 + x * 2.1) * s * dt; else if (quiero.lengthSq() > 0.5) j.giro += vuelta(Math.atan2(-quiero.x, -quiero.z) - j.giro) * Math.min(1, dt * 5);
     if (!sensor.hay && !lugar3) { const [ax] = arrastre(); j.giro -= ax * 0.005 * s; } quiero.y = izq.y * inv * max * 0.65; alto = Math.abs(izq.y) > 0.05;
   } else { // apuntar en 3D y volante: el dron avanza solo y se dirige con el celular
-    if (sensor.hay) { const d = gdesvio(), g = e === "volante" ? d.rollo / 0.75 : d.giro / 0.62; j.giro -= curva(entre(g, -1, 1), preferencias.gquieta) * 2.9 * dt; j.alza += (entre(d.alza * 1.35 * inv, -0.9, 0.9) - j.alza) * Math.min(1, dt * 9); arrastre(); }
+    if (sensor.hay) { const d = gdesvio(), g = e === "volante" ? d.rollo / 0.75 : d.giro / 0.62; j.giro -= curva(entre(g, -1, 1), preferencias.gquieta) * 2.9 * dt; j.alza += (curva(entre(d.alza * 1.5 * inv, -1, 1), preferencias.gquieta) * 0.9 - j.alza) * Math.min(1, dt * 9); arrastre(); }
     else { const [ax, ay] = arrastre(); j.giro -= ax * 0.0065 * s; j.alza = entre(j.alza - ay * 0.005 * s * inv, -0.9, 0.9); }
     j.giro -= izq.x * 2.5 * s * dt;
-    frenteDron(quiero).multiplyScalar(max * gas); quiero.y += izq.y * inv * max * 0.6; alto = Math.abs(izq.y) > 0.05;
+    // Freno: primero detiene de golpe; si lo sigues pisando ya quieto, da reversa. Sin pisar nada, el dron se desliza hasta parar
+    const alFrente = -j.vel.x * Math.sin(j.giro) - j.vel.z * Math.cos(j.giro), corre = atras && alFrente > 0.35; j.parado = !atras ? 0 : corre ? 0.4 : Math.max(0, (j.parado || 0) - dt); // un instante detenido antes de retroceder
+    const frenando = corre || j.parado > 0, k = frenando ? 0 : gas;
+    frenteDron(quiero).multiplyScalar(max * k); quiero.y = Math.sin(j.alza) * max * Math.max(Math.abs(k), 0.5) + izq.y * inv * max * 0.6; alto = Math.abs(izq.y) > 0.05;
+    if (frenando) j.ritmo = 10; else if (!k) j.ritmo = 1.8;
   }
   // Ayuda: endereza hacia el aro, busca su altura y frena en las curvas
-  const a = [1, 0.5, 0][preferencias.ayuda], v = quiero.length(); if (!a || !j.busca || v < 0.4 || atras) return; // en reversa manda solo el jugador
+  const a = [1, 0.5, 0][preferencias.ayuda], v = quiero.length(); if (!a || !j.busca || atras || Math.hypot(quiero.x, quiero.z) < 0.4) return; // en reversa manda solo el jugador
   alAro.copy(j.busca).sub(j.pos); const lejos = alAro.length() || 1, dg = vuelta(Math.atan2(-alAro.x, -alAro.z) - j.giro); alAro.divideScalar(lejos);
   if (Math.abs(dg) < 2 && lejos > 0.25 && !(CON_PALANCAS.includes(e) && (lugar3 || vista === "arriba"))) j.giro += entre(dg, -0.8, 0.8) * a * 2.6 * dt;
   if (quiero.dot(alAro) / v > 0.25) quiero.lerp(t1.copy(alAro).multiplyScalar(v), a * 0.45);
@@ -365,7 +372,7 @@ function dirigir(dt, max) {
   quiero.multiplyScalar(1 - a * (lejos < 1.8 ? 0.85 : 0.5) * entre(Math.abs(dg) - 0.35, 0, 1));
 }
 function volarCuadro(dt) {
-  j.t += dt; leer(); if (esquema() !== j.esquema) vestir();
+  j.t += dt; leer(); if (esquema() !== j.esquema || conGiro(j.esquema) !== j.congiro) vestir();
   if (j.esquema === "inclinar") { const d = gdesvio(), z = preferencias.gquieta; mando.der.x = entre(mando.der.x + curva(entre(d.rollo / 0.5, -1, 1), z), -1, 1); mando.der.y = entre(mando.der.y + curva(entre(-d.alza / 0.42, -1, 1), z), -1, 1); } llevarRonda();
   const r = j.ronda, seg = r.seg, practica = r.fase === "practica", juega = r.fase === "juego" || practica, vista = preferencias.vista, lugar3 = vista === "lugar", corre = juega && (practica || enCarrera()) && !j.meta && !j.fuera, pelea = r.fase === "juego" && !enCarrera();
   j.pista.mover(seg, practica ? 0 : j.aros, corre || (r.fase === "listos" && enCarrera())); j.busca = corre ? j.pista.aroYa.position : null; if (corre && preferencias.ayuda < 2 && !practica) j.busca = guia.fromArray(guiaSegura(j.pi, j.aros, j.pos.toArray(), j.vel.length(), seg));
@@ -383,7 +390,7 @@ function volarCuadro(dt) {
     j.vel.y -= 6 * dt; j.vel.x *= 0.97; j.vel.z *= 0.97; j.giro += dt * (j.pos.y > PISO + 0.2 ? 8 : 0); arrastre();
     if (j.caido && (j.caido -= dt) <= 0) { j.caido = 0; j.salvo = 2; j.escudos = j.r.escudos; j.energia = j.r.energia; salida(); pintarEscudos(); }
   } else if (j.preso) { arrastre(); j.vel.lerp(t1.set(0, 0.35, 0), Math.min(1, dt * 3)); j.giro += dt * 2; }
-  else { dirigir(dt, max); j.vel.lerp(quiero, 1 - Math.exp(-dt * j.r.respuesta));
+  else { dirigir(dt, max); j.vel.lerp(quiero, 1 - Math.exp(-dt * j.ritmo));
     // Sin derrape: va hacia donde apunta la nariz
     if (!lugar3 && vista !== "arriba" && Math.abs(mando.der.x) < 0.1) { t1.set(Math.cos(j.giro), 0, -Math.sin(j.giro)); j.vel.addScaledVector(t1, -j.vel.dot(t1) * (1 - Math.exp(-dt * 5))); }
     if (j.impulso) j.vel.addScaledVector(frenteDron(t1), dt * 3); }
@@ -511,12 +518,12 @@ preparar({ turbo: saltar, vista: () => cambiarVista(siguienteVista(preferencias.
 addEventListener("resize", medir);
 document.addEventListener("visibilitychange", () => { son.dormir(document.hidden || !j); if (document.hidden) { soltarTodo(); if (j && preferencias.modo === "solo" && !$("ajustes").open) abrirAjustes(); } else if (j && imagen) $("video").play().catch(() => {}); });
 
-const UNA_DE = { modo: ["solo", "online"], juego: JUEGOS, control: ["apuntar", "volante", "inclinar", "mixto", "palancas"], vista: VISTAS.map(([k]) => k), ambiente: AMBIENTES.map((_, i) => i), ayuda: [0, 1, 2] };
+const UNA_DE = { modo: ["solo", "online"], juego: JUEGOS, control: ["volante", "apuntar", "inclinar", "mixto", "palancas"], vista: VISTAS.map(([k]) => k), ambiente: AMBIENTES.map((_, i) => i), ayuda: [0, 1, 2] };
 for (const k in UNA_DE) if (!UNA_DE[k].includes(preferencias[k])) preferencias[k] = UNA_DE[k][0];
 for (const [k, a, b] of [["sensibilidad", 0.5, 1.8], ["gsens", 0.4, 2.2], ["gquieta", 0.01, 0.25], ["botones", 0.8, 1.3], ["lente", 54, 80]]) preferencias[k] = entre(preferencias[k], a, b);
 $("ambientes").innerHTML = AMBIENTES.map((n, i) => `<label><input type="radio" name="ambiente" value="${i}"><span>${n}</span></label>`).join("");
 $("sala").value = preferencias.sala = preferencias.sala.slice(0, 20);
-const EXPLICA = { apuntar: "Giroscopio: el dron va hacia donde apuntas el celular.", volante: "Giroscopio: gira el celular como un volante. Botones para avanzar y dar reversa.", inclinar: "Giroscopio: adelante avanza, atrás da reversa, a los lados gira.", mixto: "Botones para moverte y giroscopio para afinar la puntería.", palancas: "Sin giroscopio: todo con botones fijos." };
+const EXPLICA = { apuntar: "Giroscopio: el dron va hacia donde apuntas el celular. Avanzar a la izquierda, freno a la derecha.", volante: "Giroscopio: gira el celular como un timón. Avanzar a la izquierda, freno y reversa a la derecha.", inclinar: "Giroscopio: adelante avanza, atrás da reversa, a los lados gira. Los pulgares suben y bajan.", mixto: "Botones para moverte y giroscopio para afinar la puntería.", palancas: "Sin giroscopio: todo con botones fijos." };
 const pintarSalida = () => { for (const k of ["modo", "juego", "control", "ambiente"]) for (const r of document.getElementsByName(k)) r.checked = r.value === String(preferencias[k]); escribir("control-t", EXPLICA[preferencias.control]); $("fila-sala").hidden = preferencias.modo !== "online"; };
 $("salida").addEventListener("change", (e) => { if (e.target.type !== "radio") return; const k = e.target.name; preferencias[k] = k === "ambiente" ? Number(e.target.value) : e.target.value; guardar("preferencias", preferencias); pintarSalida(); });
 $("sala").addEventListener("input", (e) => { preferencias.sala = e.target.value; guardar("preferencias", preferencias); });

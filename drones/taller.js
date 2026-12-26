@@ -14,12 +14,14 @@ diseno.modulos = diseno.modulos.filter((m) => garaje.modulos.includes(m));
 if (!garaje.turbos.includes(diseno.turbo)) diseno.turbo = 0;
 if (!garaje.armas.includes(diseno.arma)) diseno.arma = 0;
 export const preferencias = {
-  modo: "solo", sala: "", juego: "carrera", ambiente: 0, control: "apuntar", vista: "lugar", ayuda: 0,
+  modo: "solo", sala: "", juego: "carrera", ambiente: 0, control: "volante", version: 0, vista: "lugar", ayuda: 0,
   sensibilidad: 1, gsens: 1, gquieta: 0.06, ginvertir: false, botones: 1, lente: 66, zurdo: false, autoavance: false, invertir: false, vibrar: true, sonido: true, practica: false,
 };
 { // lo guardado solo entra si es del mismo tipo que el valor de fábrica
   const g = leer("preferencias") ?? {};
   for (const k in preferencias) if (typeof g[k] === typeof preferencias[k] && !Number.isNaN(g[k])) preferencias[k] = g[k];
+  // Versión 2: se maneja con giroscopio y pedales. Se cambia una sola vez; después manda lo que elija el jugador
+  if (preferencias.version < 2) { preferencias.version = 2; preferencias.control = "volante"; guardar("preferencias", preferencias); }
 }
 
 let pestana = "estilo", alCambiar = () => {};

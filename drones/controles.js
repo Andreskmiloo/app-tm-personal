@@ -7,9 +7,9 @@ const entre = (v, a, b) => Math.min(b, Math.max(a, v));
 export const curva = (v, muerta = 0.08) => { const a = Math.abs(v); return a < muerta ? 0 : Math.sign(v) * Math.min(1, (a - muerta) / (1 - muerta)) ** 1.5; };
 
 // izq: x gira, y sube y baja. der: x va de lado, y avanza (+) o da reversa (-)
-export const mando = { izq: { x: 0, y: 0 }, der: { x: 0, y: 0 }, turbo: false, pulso: false, conPad: false };
+export const mando = { izq: { x: 0, y: 0 }, der: { x: 0, y: 0 }, turbo: false, pulso: false, conPad: false, pedalesDeAltura: false };
 const dedos = { izq: { x: 0, y: 0 }, der: { x: 0, y: 0 } }, teclas = new Set();
-let turboDedo = false, pulsoDedo = false, padAntes = [], avisos = {}, activo = () => false, arrastreX = 0, arrastreY = 0;
+let pedalIzq = false, pedalDer = false, turboDedo = false, pulsoDedo = false, padAntes = [], avisos = {}, activo = () => false, arrastreX = 0, arrastreY = 0;
 
 // ---------- Sensor de orientación ----------
 export const sensor = { hay: false, cruda: new T.Quaternion(), giro: 0, alza: 0, rollo: 0, giro0: 0, alza0: 0, rollo0: 0, centrarYa: true, cuarto: 0 };
@@ -44,9 +44,9 @@ const eje = (mas, menos) => (teclas.has(mas) ? 1 : 0) - (teclas.has(menos) ? 1 :
 export function leer() {
   let pad = null; try { pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected && p.axes.length >= 2) ?? null; } catch { /* no permitido aquí */ }
   const a = (i) => curva(pad?.axes[i] ?? 0, 0.14), b = (i) => !!pad?.buttons[i]?.pressed;
-  const ya = performance.now(), paso = Math.min(0.05, (ya - antes) / 1000) * 8; antes = ya; const suma = (x, y) => entre(x + y, -1, 1);
-  mando.izq.x = suma(suave("ix", suma(dedos.izq.x, eje("ArrowRight", "ArrowLeft")), paso), a(0)); mando.izq.y = suma(suave("iy", suma(dedos.izq.y, eje("ArrowUp", "ArrowDown")), paso), -a(1));
-  mando.der.x = suma(suave("dx", eje("KeyD", "KeyA"), paso), a(2)); mando.der.y = suma(suave("dy", suma(dedos.der.y, eje("KeyW", "KeyS")), paso), -a(3));
+  const ya = performance.now(), paso = Math.min(0.05, (ya - antes) / 1000) * 8; antes = ya; const suma = (x, y) => entre(x + y, -1, 1), pedal = pedalDer ? -1 : pedalIzq ? 1 : 0, sube = mando.pedalesDeAltura ? pedal : 0; // si pisas los dos, gana el freno
+  mando.izq.x = suma(suave("ix", suma(dedos.izq.x, eje("ArrowRight", "ArrowLeft")), paso), a(0)); mando.izq.y = suma(suave("iy", suma(dedos.izq.y + sube, eje("ArrowUp", "ArrowDown")), paso), -a(1));
+  mando.der.x = suma(suave("dx", eje("KeyD", "KeyA"), paso), a(2)); mando.der.y = suma(suave("dy", suma(dedos.der.y + pedal - sube, eje("KeyW", "KeyS")), paso), -a(3));
   mando.turbo = turboDedo || teclas.has("ShiftLeft") || b(7) || b(0); mando.pulso = pulsoDedo || teclas.has("Space") || b(5) || b(2);
   if (pad) {
     if (pad.axes.some((x) => Math.abs(x) > 0.4)) mando.conPad = true;
@@ -56,7 +56,7 @@ export function leer() {
   return mando;
 }
 const sueltas = [];
-export function soltarTodo() { sueltas.forEach((f) => f()); teclas.clear(); turboDedo = pulsoDedo = false; for (const k in rampa) rampa[k] = 0; arrastreX = arrastreY = 0; mando.conPad = false; }
+export function soltarTodo() { sueltas.forEach((f) => f()); teclas.clear(); turboDedo = pulsoDedo = pedalIzq = pedalDer = false; for (const b of document.querySelectorAll(".pedal, .accion")) b.classList.remove("viva"); for (const k in rampa) rampa[k] = 0; arrastreX = arrastreY = 0; mando.conPad = false; }
 
 // ---------- Pantalla táctil ----------
 // Grupo de botones fijos. El dedo puede deslizarse de uno a otro sin levantarse, y en las esquinas de la cruceta aprieta dos
@@ -84,6 +84,8 @@ function sostener(boton, si, no) {
 // acciones: { turbo, vista, pausa, centrar, centrado }; estaActivo dice si hay vuelo en marcha
 export function preparar(acciones, estaActivo) {
   avisos = acciones; activo = estaActivo; grupo("cruz", "izq"); grupo("marcha", "der");
+  sostener($("acelera"), () => { pedalIzq = true; }, () => { pedalIzq = false; });
+  sostener($("freno"), () => { pedalDer = true; }, () => { pedalDer = false; });
   sostener($("turbo"), () => { turboDedo = true; avisos.turbo(); }, () => { turboDedo = false; });
   sostener($("pulso"), () => { pulsoDedo = true; }, () => { pulsoDedo = false; });
   let id = null, x = 0, y = 0; const m = $("mirar");

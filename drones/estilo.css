@@ -163,14 +163,26 @@ legend { font-size: 16px; line-height: 1.2; padding: 0 0 6px; color: var(--oro);
 #marcha [data-b=sube] { background: rgb(242 182 50 / .92); border-color: transparent; color: var(--negro); }
 #cruz .viva, #marcha .viva { background: var(--letra); border-color: var(--letra); color: var(--negro); }
 .apuntar.v-lugar #cruz { display: none; }
+/* Con giroscopio solo quedan los pedales: avanzar a la izquierda, freno a la derecha */
+.pedal { display: none; position: absolute; bottom: 14px; padding: 0; border-radius: 12px; touch-action: none; font-size: 20px; width: calc(132px * var(--e)); height: calc(128px * var(--e)); }
+.pedal::before { content: ""; position: absolute; inset: -14px; }
+#acelera { left: var(--l); background: rgb(242 182 50 / .92); border-color: transparent; color: var(--negro); }
+#freno { right: var(--l); width: calc(112px * var(--e)); background: rgb(14 14 17 / .78); border-color: var(--rojo); }
+.pedal:is(.viva, :active) { filter: none; background: var(--letra); border-color: var(--letra); color: var(--negro); }
+.congiro .pedal { display: block; }
+.congiro :is(#cruz, #marcha) { display: none; }
+.zurdo #acelera { left: auto; right: var(--l); }
+.zurdo #freno { right: auto; left: var(--l); }
 .accion { position: absolute; padding: 0; touch-action: none; pointer-events: auto; width: calc(88px * var(--e)); height: calc(81px * var(--e)); right: calc(var(--l) + 96px * var(--e) + 10px); bottom: 14px; font-size: 17px; }
 .accion:is(.viva, :active) { translate: none; filter: brightness(1.35); }
+.congiro .accion { right: calc(var(--l) + 112px * var(--e) + 10px); }
 #pulso { background: rgb(200 16 28 / .94); border-color: transparent; }
 .batalla:not(.practica) #turbo { bottom: calc(20px + 81px * var(--e)); }
 .carrera #pulso, .practica #pulso { display: none; }
 .zurdo #cruz { left: auto; right: var(--l); }
 .zurdo #marcha { right: auto; left: var(--l); }
 .zurdo .accion { right: auto; left: calc(var(--l) + 96px * var(--e) + 10px); }
+.zurdo.congiro .accion { right: auto; left: calc(var(--l) + 112px * var(--e) + 10px); }
 
 /* Aviso para girar el celular */
 #girar { display: none; position: fixed; inset: 0; z-index: 5; background: rgb(6 6 8 / .96); place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-size: 18px; }
@@ -186,8 +198,8 @@ legend { font-size: 16px; line-height: 1.2; padding: 0 0 6px; color: var(--oro);
   .cinco > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .estado { bottom: calc(76px + 168px * var(--e)); }
   #centrar { bottom: calc(24px + 168px * var(--e)); }
-  .accion { right: var(--l); bottom: calc(24px + 168px * var(--e)); }
-  .zurdo .accion { left: var(--l); }
+  .accion, .congiro .accion { right: var(--l); bottom: calc(24px + 168px * var(--e)); }
+  .zurdo .accion, .zurdo.congiro .accion { right: auto; left: var(--l); }
   .batalla:not(.practica) #turbo { bottom: calc(32px + 249px * var(--e)); }
   .marcador { flex-direction: column; align-items: center; gap: 0; }
   #aviso { top: 170px; max-width: 86vw; }

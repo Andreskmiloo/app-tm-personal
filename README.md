@@ -88,7 +88,8 @@ Juego de drones en realidad aumentada para celular (carpeta `drones/`). Se juega
 - **Solo** contra dos rivales del juego u **Online** por sala. Tres recintos cerrados: Parqueadero, Bodega y Pista.
 - **Vistas:** tu lugar (cámara), persecución, desde el dron y desde arriba.
 - **Giroscopio:** cuatro modos (Apuntar, Volante, Inclinar y Mixto), con calibración, sensibilidad, zona quieta e inversión.
-- **Botones fijos:** cruceta para girar, subir y bajar; Avanzar y Reversa; turbo y arma. También control Bluetooth y teclado (V vista, C centrar, P pausa).
+- **De fábrica:** el celular dirige como un timón, con Avanzar a la izquierda y Freno a la derecha (si se mantiene, da reversa).
+- **Sin giroscopio:** botones fijos con cruceta, Avanzar y Reversa. También control Bluetooth y teclado (V vista, C centrar, P pausa).
 
 La cámara solo se muestra en pantalla: la imagen no se guarda ni se envía. El dron sigue el giro del celular, no los pasos,
 y no reconoce paredes ni muebles.

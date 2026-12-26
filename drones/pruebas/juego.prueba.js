@@ -31,7 +31,7 @@ async function abrir({ ancho = 852, alto = 340, camara = true, sala = true, pref
   }
   const p = await cx.newPage(); p.setDefaultTimeout(12000);
   p.on("pageerror", (e) => errores.push(e.stack || String(e))); p.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) errores.push(m.text()); });
-  await p.addInitScript(([pr, g]) => { if (sessionStorage.sembrado) return; sessionStorage.sembrado = 1; localStorage.setItem("enjambre.preferencias", JSON.stringify({ practica: true, sonido: false, ...pr })); if (g) localStorage.setItem("enjambre.garaje", JSON.stringify(g)); }, [prefs, garaje]);
+  await p.addInitScript(([pr, g]) => { if (sessionStorage.sembrado) return; sessionStorage.sembrado = 1; localStorage.setItem("enjambre.preferencias", JSON.stringify({ version: 2, practica: true, sonido: false, ...pr })); if (g) localStorage.setItem("enjambre.garaje", JSON.stringify(g)); }, [prefs, garaje]);
   await p.goto(`http://127.0.0.1:${servidor.address().port}/`); await p.waitForFunction(() => window.Enjambre);
   p.sensar = (alpha, beta, gamma = 0) => p.evaluate(([a, b, c]) => { const e = new Event("deviceorientation"); Object.assign(e, { alpha: a, beta: b, gamma: c }); dispatchEvent(e); }, [alpha, beta, gamma]);
   p.volar = async (con = false) => { await p.click("#a-volar"); await p.click(con ? "#con-camara" : "#sin-camara"); await p.waitForFunction(() => Enjambre.partida() && !document.querySelector("#vuelo").hidden); if (sensores) await p.sensar(0, 90, 0); };
