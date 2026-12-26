@@ -10,16 +10,16 @@ export const COLORES = [
 export const ESTILO = {
   tamano: ["Micro", "Pequeño", "Grande"],
   forma: ["Cuadro", "Avispa", "Araña", "Manta"],
-  helices: ["Dos palas", "Tres palas", "Pétalo", "Sierra"],
-  patron: ["Liso", "Franjas", "Damero", "Puntos", "Rayo"],
-  cara: ["Tranquilo", "Bravo", "Feliz", "Cíclope", "Robot"],
-  accesorio: ["Ninguno", "Antena", "Corona", "Cuernos", "Aleta", "Gorra"],
-  estela: ["Ninguna", "Confeti", "Burbujas", "Cubos"],
+  helices: ["Dos palas", "Tres palas", "Cinco palas"],
+  patron: ["Liso", "Franjas", "Rayo"],
+  cara: ["Lente", "Barra LED", "Doble faro", "Visor"],
+  accesorio: ["Ninguno", "Antena", "Aleta", "Cámara", "Alerón"],
+  estela: ["Ninguna", "Luz"],
 };
 
 export const JUEGOS = ["carrera", "batalla"];
-export const AMBIENTES = ["Juguetes", "Selva", "Espacio", "Océano", "Estadio", "Fábrica", "Calle"];
-export const ORDEN_AMBIENTES = [6, 4, 5, 2, 3, 1, 0]; // como se muestran en el menú
+export const AMBIENTES = ["Parqueadero", "Bodega", "Pista"];
+
 export const AROS = 10, VUELTAS = 3, META = AROS * VUELTAS;
 // escala del modelo, radio de choque en metros y cuánto cambia el vuelo
 export const TAMANOS = [
@@ -73,7 +73,7 @@ const texto = (v, largo) =>
   typeof v === "string" ? v.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, "").trim().slice(0, largo) : "";
 
 export const DISENO_INICIAL = {
-  nombre: "", tamano: 1, forma: 0, helices: 0, patron: 1, cara: 1, accesorio: 1, estela: 1,
+  nombre: "", tamano: 1, forma: 0, helices: 0, patron: 1, cara: 0, accesorio: 1, estela: 0,
   cuerpo: 11, detalle: 0, luces: 12,
   motor: 1, bateria: 1, agilidad: 1, turbo: 0, arma: 0, modulos: [],
 };
@@ -170,19 +170,19 @@ export function pista(sem, juego = "carrera") {
   };
   const aros = Array.from({ length: AROS }, (_, i) => {
     const m = marco((i + 0.6) / AROS);
-    return { ...m, mueve: i % 3 === 2 ? { eje: r() < 0.5 ? m.lado : [0, 1, 0], w: TAU / (3 + r() * 1.2), fase: r() * TAU } : null };
+    return { ...m, mueve: i === 7 ? { eje: r() < 0.5 ? m.lado : [0, 1, 0], w: TAU / (3 + r() * 1.2), fase: r() * TAU } : null };
   });
-  const mezcla = ["barrera", "laser", "impulsor", "barrera", "laser", "impulsor"];
-  for (let i = 5; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [mezcla[i], mezcla[k]] = [mezcla[k], mezcla[i]]; }
-  // Los tres primeros tramos van limpios para tomar ritmo
-  const trampas = juego === "carrera" ? mezcla.map((tipo, i) => ({ tipo, antesDe: i + 4, ...marco((i + 3 + 1.1) / AROS), fase: r() * TAU, w: (r() < 0.5 ? 1 : -1) * TAU / (3 + r() * 0.8) })) : [];
+  // Pocas trampas, separadas y siempre en los mismos tramos: entre los aros 4-5, 6-7 y 8-9
+  const mezcla = ["barrera", "laser", "impulsor"];
+  for (let i = 2; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [mezcla[i], mezcla[k]] = [mezcla[k], mezcla[i]]; }
+  const trampas = juego === "carrera" ? mezcla.map((tipo, i) => ({ tipo, antesDe: i * 2 + 4, ...marco((i * 2 + 4.1) / AROS), fase: r() * TAU, w: (r() < 0.5 ? 1 : -1) * TAU / (3.4 + r() * 0.8) })) : [];
 
   // Obstáculos flotantes: cerca de la pista de carreras, nunca encima
-  const curva = Array.from({ length: 120 }, (_, i) => en(i / 120)), obst = [], quiero = juego === "batalla" ? 8 : 5;
+  const curva = Array.from({ length: 120 }, (_, i) => en(i / 120)), obst = [], quiero = juego === "batalla" ? 5 : 0; // en carrera, circuito limpio
   for (let i = 0; i < 600 && obst.length < quiero; i++) {
     const a = r() * TAU, l = Math.sqrt(r()), radio = 0.34 + r() * 0.24, p = [Math.sin(a) * l * 6.4, -0.6 + r() * 2.4, -6.2 + Math.cos(a) * l * 3.6];
     const cerca = Math.min(...curva.map((c) => largo3(resta3(c, p))));
-    const libre = largo3(resta3(p, en(0))) > 2.2 && (juego === "batalla" || cerca > radio + 0.85);
+    const libre = largo3(resta3(p, en(0))) > 2.2 && cerca > radio + 0.3;
     if (libre && obst.every((o) => largo3(resta3(o.p, p)) > 1.7)) obst.push({ p, r: radio });
   }
   return { sem, juego, largo, en, marco, aros, trampas, obst, salida: marco(0) };

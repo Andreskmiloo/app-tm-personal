@@ -17,10 +17,10 @@ export function colocarOjo(vista, ojo, nave, dt, obst, corte) {
     for (const o of obst) { d.fromArray(o.p); const f = o.r + 0.18 - d.distanceTo(meta); if (f > 0) meta.addScaledVector(d.subVectors(meta, d).normalize(), f); }
     meta.y = Math.max(PISO + 0.18, meta.y); ojo.position.lerp(meta, k);
     mira.set(nave.pos.x - s * 1.6, nave.pos.y + Math.sin(nave.alza) * 1.2, nave.pos.z - c * 1.6); if (corte) miraSuave.copy(mira); else miraSuave.lerp(mira, 1 - Math.exp(-dt * 11)); ojo.up.set(0, 1, 0); ojo.lookAt(miraSuave);
-    ojo.rotateZ(nave.rollo * 0.25);
+    ojo.rotateZ(nave.rollo * 0.12);
   } else if (vista === "dron") {
     ojo.position.set(nave.pos.x - s * 0.1, nave.pos.y + 0.03, nave.pos.z - c * 0.1);
-    q.setFromEuler(eu.set(nave.alza * 0.8, nave.giro, nave.rollo * 0.6, "YXZ")); if (corte) ojo.quaternion.copy(q); else ojo.quaternion.slerp(q, 1 - Math.exp(-dt * 16));
+    q.setFromEuler(eu.set(nave.alza * 0.8, nave.giro, nave.rollo * 0.45, "YXZ")); if (corte) ojo.quaternion.copy(q); else ojo.quaternion.slerp(q, 1 - Math.exp(-dt * 16));
   } else if (vista === "arriba") {
     const alto = ojo.aspect < 1 ? 9.5 : 7.5; // la imagen vertical necesita más altura para ver lo mismo de ancho
     meta.set(nave.pos.x * 0.8, alto, nave.pos.z * 0.8 - 1.2 + alto * 0.32); ojo.position.lerp(meta, corte ? 1 : 1 - Math.exp(-dt * 4)); q.setFromEuler(eu.set(-1.26, 0, 0, "YXZ")); ojo.quaternion.copy(q);

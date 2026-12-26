@@ -11,7 +11,7 @@ const dedos = { izq: { x: 0, y: 0 }, der: { x: 0, y: 0 } }, teclas = new Set();
 let turboDedo = false, pulsoDedo = false, padAntes = [], avisos = {}, activo = () => false, arrastreX = 0, arrastreY = 0;
 
 // ---------- Sensor de orientación ----------
-export const sensor = { hay: false, cruda: new T.Quaternion(), giro: 0, alza: 0, rollo: 0, giro0: 0, alza0: 0, centrarYa: true, cuarto: 0 };
+export const sensor = { hay: false, cruda: new T.Quaternion(), giro: 0, alza: 0, rollo: 0, giro0: 0, alza0: 0, rollo0: 0, centrarYa: true, cuarto: 0 };
 const eu = new T.Euler(), q = new T.Quaternion(), Z = new T.Vector3(0, 0, 1), v = new T.Vector3(), alFrente = new T.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
 function alOrientar(e) {
   if (e.alpha == null || e.beta == null || e.gamma == null) return;
@@ -23,14 +23,15 @@ function alOrientar(e) {
   }
   v.set(0, 0, -1).applyQuaternion(sensor.cruda); sensor.giro = Math.atan2(-v.x, -v.z); sensor.alza = Math.asin(entre(v.y, -1, 1));
   v.set(1, 0, 0).applyQuaternion(sensor.cruda); sensor.rollo = Math.asin(entre(-v.y, -1, 1));
-  sensor.hay = true;
-  if (sensor.centrarYa) { sensor.centrarYa = false; sensor.giro0 = sensor.giro; sensor.alza0 = sensor.alza; avisos.centrado?.(); }
+  sensor.hay = true; sensor.vez = performance.now();
+  if (sensor.centrarYa) { sensor.centrarYa = false; sensor.giro0 = sensor.giro; sensor.alza0 = sensor.alza; sensor.rollo0 = entre(sensor.rollo, -0.35, 0.35); avisos.centrado?.(); }
 }
 export const centrarSensor = () => { sensor.centrarYa = true; };
 export const escuchar = (si) => { sensor.hay = false; sensor.centrarYa = true; sensor.cuarto = 0; window[si ? "addEventListener" : "removeEventListener"]("deviceorientation", alOrientar); };
 const vuelta = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // Desvíos respecto al centro: a la derecha y hacia arriba son positivos
-export const desvio = () => ({ giro: vuelta(sensor.giro0 - sensor.giro), alza: sensor.alza - sensor.alza0, rollo: sensor.rollo });
+// k: sensibilidad del giroscopio. Al centrar, la inclinación con que lo sostienes pasa a ser "derecho"
+export const desvio = () => ({ giro: vuelta(sensor.giro0 - sensor.giro), alza: sensor.alza - sensor.alza0, rollo: sensor.rollo - sensor.rollo0 });
 
 export function arrastre() { const r = [arrastreX, arrastreY]; arrastreX = arrastreY = 0; return r; }
 

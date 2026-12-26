@@ -14,8 +14,8 @@ diseno.modulos = diseno.modulos.filter((m) => garaje.modulos.includes(m));
 if (!garaje.turbos.includes(diseno.turbo)) diseno.turbo = 0;
 if (!garaje.armas.includes(diseno.arma)) diseno.arma = 0;
 export const preferencias = {
-  modo: "solo", sala: "", juego: "carrera", ambiente: 6, control: "apuntar", vista: "lugar", ayuda: 0,
-  sensibilidad: 1, botones: 1, lente: 66, zurdo: false, invertir: false, vibrar: true, sonido: true, practica: false,
+  modo: "solo", sala: "", juego: "carrera", ambiente: 0, control: "apuntar", vista: "lugar", ayuda: 0,
+  sensibilidad: 1, gsens: 1, gquieta: 0.06, ginvertir: false, botones: 1, lente: 66, zurdo: false, invertir: false, vibrar: true, sonido: true, practica: false,
 };
 { // lo guardado solo entra si es del mismo tipo que el valor de fábrica
   const g = leer("preferencias") ?? {};
@@ -29,7 +29,7 @@ export function ganar(tuercas) { garaje.tuercas += tuercas; guardar("garaje", ga
 
 const SECCIONES = [
   ["tamano", "Tamaño"], ["forma", "Forma"], ["cuerpo", "Color del cuerpo"], ["detalle", "Color de detalle"], ["luces", "Color de luces"],
-  ["patron", "Dibujo"], ["cara", "Cara"], ["helices", "Hélices"], ["accesorio", "Adorno"], ["estela", "Estela al volar"],
+  ["patron", "Dibujo"], ["cara", "Frente"], ["helices", "Hélices"], ["accesorio", "Accesorio"], ["estela", "Estela al volar"],
 ];
 const boton = (clave, i, dentro, extra = "") =>
   `<button data-a="poner" data-k="${clave}" data-i="${i}" aria-pressed="${diseno[clave] === i}" ${extra}>${dentro}</button>`;

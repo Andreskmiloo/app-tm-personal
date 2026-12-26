@@ -2,7 +2,7 @@
 // (y los de los rivales del juego); el golpe viaja luego por la red. Así nadie discute quién le dio a quién.
 import * as T from "./tres.js";
 import { ARMAS, caminoPrisma, lejosDelCamino } from "./reglas.js";
-import { dibujado, tinta, fundir, vaciar } from "./dron.js";
+import { dibujado, fundir, vaciar } from "./dron.js";
 
 const PULSO = 0, PRISMA = 1, BURBUJA = 2, VORTICE = 3, BUMERAN = 4;
 const geoPulso = new T.CapsuleGeometry(0.04, 0.24, 4, 8).rotateX(Math.PI / 2), geoBola = new T.SphereGeometry(1, 20, 14), geoRayo = new T.CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0).rotateX(Math.PI / 2);
@@ -11,22 +11,22 @@ const vidrio = (color, o) => new T.MeshBasicMaterial({ color, transparent: true,
 
 export function crearArmas(escena, chispas) {
   const vivos = [], grupo = new T.Group(); escena.add(grupo);
-  const quitar = (s) => { s.m.removeFromParent(); s.m.traverse((x) => { x.geometry && x.geometry !== geoPulso && x.geometry !== geoBola && x.geometry !== geoRayo && x.geometry.dispose(); if (x.material && !x.material.userData.tinta && !x.material.vertexColors) x.material.dispose(); }); };
+  const quitar = (s) => { s.m.removeFromParent(); s.m.traverse((x) => { x.geometry && x.geometry !== geoPulso && x.geometry !== geoBola && x.geometry !== geoRayo && x.geometry.dispose(); if (x.material && !x.material.vertexColors) x.material.dispose(); }); };
 
   function lanzar(arma, de, desde, hacia, color, obst, cuantos = 1) {
     const a = ARMAS[arma], dir = hacia.clone().normalize(), nuevo = (m, extra) => { grupo.add(m); vivos.push({ arma, de, m, color, v: dir.clone().multiplyScalar(a.vel), t: 0, dados: new Set(), ...extra }); };
     if (arma === PULSO) {
       const lado = d.crossVectors(dir, ARRIBA).normalize();
-      for (let i = 0; i < cuantos; i++) { const m = new T.Mesh(geoPulso, new T.MeshBasicMaterial({ color })); m.add(new T.Mesh(geoPulso, tinta)); m.position.copy(desde).addScaledVector(lado, cuantos > 1 ? (i - 0.5) * 0.24 : 0); m.lookAt(tmp.copy(m.position).add(dir)); nuevo(m); }
+      for (let i = 0; i < cuantos; i++) { const m = new T.Mesh(geoPulso, new T.MeshBasicMaterial({ color })); m.position.copy(desde).addScaledVector(lado, cuantos > 1 ? (i - 0.5) * 0.24 : 0); m.lookAt(tmp.copy(m.position).add(dir)); nuevo(m); }
     }
     if (arma === PRISMA) {
       const camino = caminoPrisma(desde.toArray(), dir.toArray(), obst), g = new T.Group();
-      camino.slice(1).forEach((b, i) => { const c = ["#ff2a4d", "#ffd21f", "#17c96b", "#2fa8f0"][i % 4]; for (const [w, mat] of [[0.05, vidrio(c, 0.55)], [0.018, new T.MeshBasicMaterial({ color: "#ffffff" })]]) { const m = new T.Mesh(geoRayo, mat); m.position.fromArray(camino[i]); tmp.fromArray(b); m.lookAt(tmp); m.scale.set(w, w, tmp.distanceTo(m.position)); g.add(m); } chispas.estallar(tmp.fromArray(b), c, 4); });
+      camino.slice(1).forEach((b, i) => { const c = ["#ff2a3d", "#f2b632"][i % 2]; for (const [w, mat] of [[0.05, vidrio(c, 0.55)], [0.018, new T.MeshBasicMaterial({ color: "#ffffff" })]]) { const m = new T.Mesh(geoRayo, mat); m.position.fromArray(camino[i]); tmp.fromArray(b); m.lookAt(tmp); m.scale.set(w, w, tmp.distanceTo(m.position)); g.add(m); } chispas.estallar(tmp.fromArray(b), c, 4); });
       nuevo(g, { camino });
     }
     if (arma === BURBUJA) { const m = new T.Mesh(geoBola, vidrio("#8fe3ff", 0.6)); m.add(new T.Mesh(geoBola, new T.MeshBasicMaterial({ color: "#ffffff" }))); m.children[0].scale.setScalar(0.4); m.scale.setScalar(0.1); m.position.copy(desde); nuevo(m); }
-    if (arma === VORTICE) { const g = new T.Group(), n = new T.Mesh(geoBola, new T.MeshBasicMaterial({ color: "#17130d" })); n.scale.setScalar(0.12); g.add(n); for (let i = 0; i < 3; i++) { const r = new T.Mesh(new T.TorusGeometry(0.26 + i * 0.16, 0.035, 6, 26, 4.4), vidrio(["#7a35d6", "#ff5fa8", "#2fa8f0"][i], 0.85)); r.rotation.x = Math.PI / 2 + i * 0.25; g.add(r); } g.position.copy(desde); g.scale.setScalar(0.4); nuevo(g); }
-    if (arma === BUMERAN) { const g = new T.Group(); for (const s of [-1, 1]) { const p = dibujado(new T.BoxGeometry(0.3, 0.05, 0.09), s < 0 ? color : "#ffffff"); p.position.set(0.09, 0, s * 0.1); p.rotation.y = s * 0.85; g.add(p); } fundir(g, 0.014); g.position.copy(desde); nuevo(g, { casa: desde.clone() }); }
+    if (arma === VORTICE) { const g = new T.Group(), n = new T.Mesh(geoBola, new T.MeshBasicMaterial({ color: "#17130d" })); n.scale.setScalar(0.12); g.add(n); for (let i = 0; i < 3; i++) { const r = new T.Mesh(new T.TorusGeometry(0.26 + i * 0.16, 0.035, 6, 26, 4.4), vidrio(["#d9121f", "#f2b632", "#7d0a13"][i], 0.85)); r.rotation.x = Math.PI / 2 + i * 0.25; g.add(r); } g.position.copy(desde); g.scale.setScalar(0.4); nuevo(g); }
+    if (arma === BUMERAN) { const g = new T.Group(); for (const s of [-1, 1]) { const p = dibujado(new T.BoxGeometry(0.3, 0.05, 0.09), s < 0 ? color : "#ffffff"); p.position.set(0.09, 0, s * 0.1); p.rotation.y = s * 0.85; g.add(p); } fundir(g); g.position.copy(desde); nuevo(g, { casa: desde.clone() }); }
   }
 
   // blancos: [{ id, pos, vel, radio, mio, listo }]; "mio" = este celular decide sus golpes. alDar(blanco, de, arma)
@@ -57,7 +57,7 @@ export function crearArmas(escena, chispas) {
             if (l < 3) b.vel.addScaledVector(d, dt * 26 * (1 - l / 3.4) / Math.max(l, 0.35));
           }
           for (const b of blancos) pega(b, b.pos.distanceTo(p) < b.radio + 0.32); fin = k > 2.25;
-          if (Math.random() < 0.5) { d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2.4); chispas.soltar(tmp.copy(p).add(d), "#ff5fa8", { bola: true, vel: d.multiplyScalar(-2.2).toArray(), tam: 0.05, vida: 0.42 }); }
+          if (Math.random() < 0.5) { d.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2.4); chispas.soltar(tmp.copy(p).add(d), "#f2b632", { bola: true, vel: d.multiplyScalar(-2.2).toArray(), tam: 0.05, vida: 0.42 }); }
         }
       } else if (s.arma === BUMERAN) {
         const vuelve = s.t > 0.75; if (vuelve) { s.v.lerp(d.subVectors(s.casa, p).setLength(10), Math.min(1, dt * 7)); }

@@ -29,7 +29,7 @@ async function abrir({ ancho = 852, alto = 340, camara = true, sala = true, pref
     if (sala) await cx.addInitScript(SALA);
     if (!camara) await cx.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("no", "NotAllowedError"); }; });
   }
-  const p = await cx.newPage(); p.setDefaultTimeout(20000);
+  const p = await cx.newPage(); p.setDefaultTimeout(12000);
   p.on("pageerror", (e) => errores.push(e.stack || String(e))); p.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) errores.push(m.text()); });
   await p.addInitScript(([pr, g]) => { if (sessionStorage.sembrado) return; sessionStorage.sembrado = 1; localStorage.setItem("enjambre.preferencias", JSON.stringify({ practica: true, sonido: false, ...pr })); if (g) localStorage.setItem("enjambre.garaje", JSON.stringify(g)); }, [prefs, garaje]);
   await p.goto(`http://127.0.0.1:${servidor.address().port}/`); await p.waitForFunction(() => window.Enjambre);
@@ -48,7 +48,7 @@ require("./casos.js");
   nav = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   for (const [n, f] of pruebas) {
     if (filtro && !n.includes(filtro)) continue; const antes = errores.length, t = Date.now();
-    try { await f(); if (errores.length > antes) throw new Error("errores en la consola: " + errores.slice(antes, antes + 3).join(" | ")); bien++; console.log(`bien: ${n} (${((Date.now() - t) / 1000).toFixed(0)} s)`); } catch (e) { fallas.push(n); console.log(`FALLA: ${n}\n   ${String(e.stack || e).slice(0, 900)}`); }
+    try { await f(); if (errores.length > antes) throw new Error("errores en la consola: " + errores.slice(antes, antes + 3).join(" | ")); bien++; console.log(`bien: ${n} (${((Date.now() - t) / 1000).toFixed(0)} s)`); } catch (e) { fallas.push(n); console.log(`FALLA: ${n}\n   ${String(e.stack || e).slice(0, 900)}\n   ${errores.slice(antes, antes + 3).join("\n   ").slice(0, 700)}`); }
     for (const c of nav.contexts()) await c.close();
   }
   await nav.close(); servidor.close(); console.log(`${bien} bien, ${fallas.length} con falla`); process.exit(fallas.length ? 1 : 0);

@@ -83,11 +83,12 @@ La app usa el conector de Croma de quien la abre. En esta instalación el conect
 Juego de drones en realidad aumentada para celular (carpeta `drones/`). Se juega acostado, en Safari o Chrome.
 
 - **Taller:** estilo, tamaño, mejoras, turbos, armas y módulos. Se compran con tuercas que se ganan volando. Se guarda en el navegador.
-- **Carrera:** 30 aros en 3 vueltas, con barreras, láseres e impulsores. Tres choques y quedas fuera.
+- **Carrera:** 30 aros en 3 vueltas, en un circuito cerrado con una barrera, un láser y un impulsor. Tres choques y quedas fuera.
 - **Batalla:** cinco armas (Pulso, Prisma, Burbuja, Vórtice y Bumerán), escudos y cápsulas de energía.
-- **Solo** contra dos rivales del juego u **Online** por sala. Siete ambientes.
+- **Solo** contra dos rivales del juego u **Online** por sala. Tres recintos cerrados: Parqueadero, Bodega y Pista.
 - **Vistas:** tu lugar (cámara), persecución, desde el dron y desde arriba.
-- **Controles:** apuntar, palancas, volante, control Bluetooth y teclado (V vista, C centrar, P pausa).
+- **Giroscopio:** cuatro modos (Apuntar, Volante, Inclinar y Mixto), con calibración, sensibilidad, zona quieta e inversión.
+- **Otros controles:** palancas, control Bluetooth y teclado (V vista, C centrar, P pausa).
 
 La cámara solo se muestra en pantalla: la imagen no se guarda ni se envía. El dron sigue el giro del celular, no los pasos,
 y no reconoce paredes ni muebles.
