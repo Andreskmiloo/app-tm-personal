@@ -15,7 +15,7 @@ if (!garaje.turbos.includes(diseno.turbo)) diseno.turbo = 0;
 if (!garaje.armas.includes(diseno.arma)) diseno.arma = 0;
 export const preferencias = {
   modo: "solo", sala: "", juego: "carrera", ambiente: 0, control: "apuntar", vista: "lugar", ayuda: 0,
-  sensibilidad: 1, gsens: 1, gquieta: 0.06, ginvertir: false, botones: 1, lente: 66, zurdo: false, invertir: false, vibrar: true, sonido: true, practica: false,
+  sensibilidad: 1, gsens: 1, gquieta: 0.06, ginvertir: false, botones: 1, lente: 66, zurdo: false, autoavance: false, invertir: false, vibrar: true, sonido: true, practica: false,
 };
 { // lo guardado solo entra si es del mismo tipo que el valor de fábrica
   const g = leer("preferencias") ?? {};

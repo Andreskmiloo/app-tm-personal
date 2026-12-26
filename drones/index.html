@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Enjambre</title>
-<meta name="claude:search" content="Enjambre es un juego de drones en realidad aumentada para celular. La persona arma su dron en un taller, con estilo, mejoras, turbos, armas y módulos, y lo vuela sobre la imagen de su cámara o dentro de pistas 3D, en carreras de aros y batallas. Se juega solo contra rivales del juego u online en una sala. Se juega con el celular acostado, con giroscopio o palancas, en recintos cerrados y oscuros, en negro, rojo y dorado.">
+<meta name="claude:search" content="Enjambre es un juego de drones en realidad aumentada para celular. La persona arma su dron en un taller, con estilo, mejoras, turbos, armas y módulos, y lo vuela sobre la imagen de su cámara o dentro de pistas 3D, en carreras de aros y batallas. Se juega solo contra rivales del juego u online en una sala. Se juega con el celular acostado, con giroscopio o botones, en recintos cerrados y oscuros, en negro, rojo y dorado.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js">
@@ -70,7 +70,7 @@
         <label><input type="radio" name="control" value="volante"><span>Volante</span></label>
         <label><input type="radio" name="control" value="inclinar"><span>Inclinar</span></label>
         <label><input type="radio" name="control" value="mixto"><span>Mixto</span></label>
-        <label><input type="radio" name="control" value="palancas"><span>Palancas</span></label>
+        <label><input type="radio" name="control" value="palancas"><span>Botones</span></label>
       </div>
       <p id="control-t"></p>
     </fieldset>
@@ -92,9 +92,9 @@
     <legend>Control</legend>
     <label><input type="radio" name="aj-control" value="apuntar"><span><b>Apuntar</b>Giroscopio: va hacia donde apuntas</span></label>
     <label><input type="radio" name="aj-control" value="volante"><span><b>Volante</b>Giroscopio: gíralo como un timón</span></label>
-    <label><input type="radio" name="aj-control" value="inclinar"><span><b>Inclinar</b>Giroscopio: adelante avanza, a los lados gira</span></label>
-    <label><input type="radio" name="aj-control" value="mixto"><span><b>Mixto</b>Palancas, y giroscopio para afinar</span></label>
-    <label><input type="radio" name="aj-control" value="palancas"><span><b>Palancas</b>Sin giroscopio, dos pulgares</span></label>
+    <label><input type="radio" name="aj-control" value="inclinar"><span><b>Inclinar</b>Giroscopio: adelante avanza, atrás reversa</span></label>
+    <label><input type="radio" name="aj-control" value="mixto"><span><b>Mixto</b>Botones, y giroscopio para afinar</span></label>
+    <label><input type="radio" name="aj-control" value="palancas"><span><b>Botones</b>Sin giroscopio</span></label>
   </fieldset>
   <fieldset class="tres">
     <legend>Ayuda para volar</legend>
@@ -116,6 +116,7 @@
   <label class="deslizar" for="aj-sensibilidad">Sensibilidad de los dedos <input type="range" id="aj-sensibilidad" min="0.5" max="1.8" step="0.05"></label>
   <label class="deslizar" for="aj-botones">Tamaño de los botones <input type="range" id="aj-botones" min="0.8" max="1.3" step="0.05"></label>
   <label class="deslizar" for="aj-lente">Ajuste de la cámara <small>Si los aros se resbalan al girar el celular, muévelo hasta que se queden quietos</small><input type="range" id="aj-lente" min="54" max="80" step="1"></label>
+  <label class="marca"><input type="checkbox" id="aj-autoavance"> Avanzar solo <small>En Apuntar y Volante</small></label>
   <label class="marca"><input type="checkbox" id="aj-zurdo"> Modo zurdo</label>
   <label class="marca"><input type="checkbox" id="aj-invertir"> Invertir subir y bajar</label>
   <label class="marca"><input type="checkbox" id="aj-vibrar"> Vibración <small>No disponible en iPhone</small></label>
@@ -132,8 +133,8 @@
 <div id="vuelo" hidden>
   <div id="sombra"></div>
   <div id="mirar"></div>
-  <div class="zona" id="zona-izq"><div class="base" id="base-izq"><i></i></div><span id="nombre-izq">Acelerar</span></div>
-  <div class="zona" id="zona-der"><div class="base" id="base-der"><i></i></div><span>Moverse</span></div>
+  <div id="cruz" role="group" aria-label="Girar, subir y bajar"><b data-b="sube">Sube</b><b data-b="izquierda"><i></i></b><b data-b="derecha"><i></i></b><b data-b="baja">Baja</b></div>
+  <div id="marcha" role="group" aria-label="Avanzar y reversa"><b data-b="sube">Avanzar</b><b data-b="baja">Reversa</b></div>
   <div id="etiquetas"></div>
   <div id="mira"></div>
   <div id="golpe"></div>

@@ -281,7 +281,7 @@ function pintarEscudos() { $("escudos").replaceChildren(...Array.from({ length: 
 
 // ---- Práctica: tres pasos cortos, una sola vez
 const PASOS = [
-  () => ["palancas", "mixto"].includes(esquema()) ? "Mueve la palanca derecha para volar" : esquema() === "inclinar" ? "Inclina el celular hacia adelante para avanzar" : esquema() === "volante" ? "Inclina el celular como un volante" : preferencias.vista === "lugar" ? "Tu dron va hacia donde miras. Muévelo" : "Gira el celular para dirigir el dron",
+  () => ["palancas", "mixto"].includes(esquema()) ? "Mantén Avanzar. Las flechas giran" : esquema() === "inclinar" ? "Inclina el celular hacia adelante para avanzar" : esquema() === "volante" ? "Mantén Avanzar y gira el celular como un volante" : preferencias.vista === "lugar" ? "Tu dron va hacia donde miras. Muévelo" : "Mantén Avanzar y dirige girando el celular",
   () => "Ahora cruza el aro rojo", () => j.r.turbo.salto ? "Toca Salto" : "Mantén Turbo",
 ];
 function practicar() {
@@ -293,12 +293,12 @@ function acabarPractica() { if (!j?.practica) return; j.practica = 0; preferenci
 function empezarPractica() { j.practica = 1; j.camino = 0; j.pasoT = j.t; j.practico = false; j.aros = 0; j.meta = 0; j.fuera = false; j.fin = 0; j.caido = 0; j.preso = 0; j.pagado = true; armas.limpiar(); ponerPista(11, "practica"); salida(); vestir(); pintarPuntos(); $("podio").hidden = true; }
 
 // ---------- Entrar y salir ----------
-const CON_PALANCAS = ["palancas", "mixto", "inclinar"]; // los que se manejan como un control de dos palancas
+const CON_PALANCAS = ["palancas", "mixto", "inclinar"]; // botones o inclinación: frente, reversa y giro
 const esquema = () => mando.conPad || (["volante", "inclinar", "mixto"].includes(preferencias.control) && !sensor.hay) ? "palancas" : preferencias.control;
 const gdesvio = () => { const d = desvio(), k = preferencias.gsens; return { giro: d.giro * k * (preferencias.ginvertir ? -1 : 1), rollo: d.rollo * k * (preferencias.ginvertir ? -1 : 1), alza: d.alza * k }; };
 function vestir() { // la pantalla muestra solo los controles que sirven
   const e = esquema(); if (j) j.esquema = e; $("vuelo").className = `${e === "mixto" ? "palancas mixto" : e} ${j?.juego ?? preferencias.juego} v-${preferencias.vista}${preferencias.zurdo ? " zurdo" : ""}${j?.practica ? " practica" : ""}`; $("vuelo").style.setProperty("--e", preferencias.botones);
-  $("nombre-izq").textContent = CON_PALANCAS.includes(e) ? "Altura y giro" : preferencias.vista === "lugar" && e === "apuntar" ? "Distancia" : "Acelerar"; if (j) { $("turbo").textContent = j.r.turbo.salto ? "Salto" : "Turbo"; $("pulso").textContent = j.r.arma.nombre; }
+  if (j) { $("turbo").textContent = j.r.turbo.salto ? "Salto" : "Turbo"; $("pulso").textContent = j.r.arma.nombre; }
 }
 async function volar(conCamara) {
   if (volar.ocupado || j) return; volar.ocupado = true; $("problema").textContent = ""; son.encender(preferencias.sonido); const botones = [$("con-camara"), $("sin-camara")]; botones.forEach((b) => { b.disabled = true; });
@@ -334,11 +334,11 @@ function terminar() {
 const t1 = V(), t2 = V(), quiero = V(), alAro = V(), viejo = V(), guia = V();
 // Adónde quiere ir el jugador: devuelve una velocidad y ajusta giro y alza del dron
 function dirigir(dt, max) {
-  const { izq, der } = mando, e = j.esquema, vista = preferencias.vista, lugar3 = vista === "lugar", inv = preferencias.invertir ? -1 : 1, s = preferencias.sensibilidad, gas = izq.y < 0 ? 0.72 * (1 + izq.y) : 0.72 + 0.28 * izq.y;
+  const { izq, der } = mando, e = j.esquema, vista = preferencias.vista, lugar3 = vista === "lugar", inv = preferencias.invertir ? -1 : 1, s = preferencias.sensibilidad, atras = der.y < -0.05, gas = atras ? der.y * 0.6 : Math.max(der.y, preferencias.autoavance ? 0.72 : 0);
   let alto = false; // el jugador está mandando la altura a mano
   if (e === "apuntar" && lugar3) {
     t2.set(0, 0, -1).applyQuaternion(mirada.q);
-    if (Math.abs(izq.y) > 0.05) j.lejos = entre(j.lejos + izq.y * 6 * dt, 1.4, 12.5);
+    if (Math.abs(der.y) > 0.05) j.lejos = entre(j.lejos + der.y * 6 * dt, 1.4, 12.5);
     else if (j.busca) { const l = alAro.copy(j.busca).length(); if (alAro.dot(t2) / l > 0.955) j.lejos += (l - j.lejos) * Math.min(1, dt * 6); } // iguala la distancia de lo que miras
     j.blanco.copy(t2).multiplyScalar(j.lejos); limitar(j.blanco); quiero.copy(j.blanco).sub(j.pos).multiplyScalar(3.6).clampLength(0, max * 1.25);
     if (j.busca && preferencias.ayuda < 2 && quiero.lengthSq() > 0.3) { alAro.copy(j.busca).sub(j.pos); const v = quiero.length(); if (alAro.length() < 2.4 && quiero.dot(alAro) / (v * alAro.length() || 1) > 0.2) quiero.lerp(alAro.setLength(v), preferencias.ayuda ? 0.3 : 0.6); }
@@ -346,17 +346,18 @@ function dirigir(dt, max) {
   }
   if (CON_PALANCAS.includes(e)) {
     if (e === "mixto" && !lugar3) { const d = gdesvio(), z = preferencias.gquieta; j.giro -= curva(entre(d.giro / 0.6, -1, 1), z) * 2.4 * dt; izq.y = entre(izq.y + curva(entre(d.alza / 0.55, -1, 1), z), -1, 1); }
-    const ref = lugar3 ? Math.atan2(-t1.set(0, 0, -1).applyQuaternion(mirada.q).x, -t1.z) : vista === "arriba" ? 0 : j.giro, x = der.x;
-    quiero.set(x * (ref === j.giro && !lugar3 ? 0.55 : 1), 0, -der.y).clampLength(0, 1).applyAxisAngle(ARRIBA, ref).multiplyScalar(max); j.alza = 0;
-    j.giro -= izq.x * 2.7 * s * dt; if (!lugar3 && vista !== "arriba") j.giro -= x * 2.1 * s * dt; else if (quiero.lengthSq() > 0.5 && Math.abs(izq.x) < 0.1) j.giro += vuelta(Math.atan2(-quiero.x, -quiero.z) - j.giro) * Math.min(1, dt * 5);
+    const ref = lugar3 ? Math.atan2(-t1.set(0, 0, -1).applyQuaternion(mirada.q).x, -t1.z) : vista === "arriba" ? 0 : j.giro, x = entre(der.x + (lugar3 || vista === "arriba" ? izq.x : 0), -1, 1), y = atras ? der.y * 0.7 : der.y; // viéndolo desde afuera, las flechas lo mueven hacia ese lado
+    quiero.set(x * (ref === j.giro && !lugar3 ? 0.55 : 1), 0, -y).clampLength(0, 1).applyAxisAngle(ARRIBA, ref).multiplyScalar(max); j.alza = 0;
+    if (!lugar3 && vista !== "arriba") j.giro -= (izq.x * 2.5 + x * 2.1) * s * dt; else if (quiero.lengthSq() > 0.5) j.giro += vuelta(Math.atan2(-quiero.x, -quiero.z) - j.giro) * Math.min(1, dt * 5);
     if (!sensor.hay && !lugar3) { const [ax] = arrastre(); j.giro -= ax * 0.005 * s; } quiero.y = izq.y * inv * max * 0.65; alto = Math.abs(izq.y) > 0.05;
   } else { // apuntar en 3D y volante: el dron avanza solo y se dirige con el celular
     if (sensor.hay) { const d = gdesvio(), g = e === "volante" ? d.rollo / 0.75 : d.giro / 0.62; j.giro -= curva(entre(g, -1, 1), preferencias.gquieta) * 2.9 * dt; j.alza += (entre(d.alza * 1.35 * inv, -0.9, 0.9) - j.alza) * Math.min(1, dt * 9); arrastre(); }
-    else { const [ax, ay] = arrastre(); j.giro -= (ax * 0.0065 + 0) * s + mando.der.x * 2.6 * s * dt; j.alza = entre(j.alza - ay * 0.005 * s * inv + mando.der.y * inv * dt, -0.9, 0.9); }
-    frenteDron(quiero).multiplyScalar(max * gas);
+    else { const [ax, ay] = arrastre(); j.giro -= ax * 0.0065 * s; j.alza = entre(j.alza - ay * 0.005 * s * inv, -0.9, 0.9); }
+    j.giro -= izq.x * 2.5 * s * dt;
+    frenteDron(quiero).multiplyScalar(max * gas); quiero.y += izq.y * inv * max * 0.6; alto = Math.abs(izq.y) > 0.05;
   }
   // Ayuda: endereza hacia el aro, busca su altura y frena en las curvas
-  const a = [1, 0.5, 0][preferencias.ayuda], v = quiero.length(); if (!a || !j.busca || v < 0.4) return;
+  const a = [1, 0.5, 0][preferencias.ayuda], v = quiero.length(); if (!a || !j.busca || v < 0.4 || atras) return; // en reversa manda solo el jugador
   alAro.copy(j.busca).sub(j.pos); const lejos = alAro.length() || 1, dg = vuelta(Math.atan2(-alAro.x, -alAro.z) - j.giro); alAro.divideScalar(lejos);
   if (Math.abs(dg) < 2 && lejos > 0.25 && !(CON_PALANCAS.includes(e) && (lugar3 || vista === "arriba"))) j.giro += entre(dg, -0.8, 0.8) * a * 2.6 * dt;
   if (quiero.dot(alAro) / v > 0.25) quiero.lerp(t1.copy(alAro).multiplyScalar(v), a * 0.45);
@@ -365,7 +366,7 @@ function dirigir(dt, max) {
 }
 function volarCuadro(dt) {
   j.t += dt; leer(); if (esquema() !== j.esquema) vestir();
-  if (j.esquema === "inclinar") { const d = gdesvio(), z = preferencias.gquieta; mando.der.x = curva(entre(d.rollo / 0.5, -1, 1), z); mando.der.y = curva(entre(-d.alza / 0.42, -1, 1), z); } llevarRonda();
+  if (j.esquema === "inclinar") { const d = gdesvio(), z = preferencias.gquieta; mando.der.x = entre(mando.der.x + curva(entre(d.rollo / 0.5, -1, 1), z), -1, 1); mando.der.y = entre(mando.der.y + curva(entre(-d.alza / 0.42, -1, 1), z), -1, 1); } llevarRonda();
   const r = j.ronda, seg = r.seg, practica = r.fase === "practica", juega = r.fase === "juego" || practica, vista = preferencias.vista, lugar3 = vista === "lugar", corre = juega && (practica || enCarrera()) && !j.meta && !j.fuera, pelea = r.fase === "juego" && !enCarrera();
   j.pista.mover(seg, practica ? 0 : j.aros, corre || (r.fase === "listos" && enCarrera())); j.busca = corre ? j.pista.aroYa.position : null; if (corre && preferencias.ayuda < 2 && !practica) j.busca = guia.fromArray(guiaSegura(j.pi, j.aros, j.pos.toArray(), j.vel.length(), seg));
   if (lugar3) mirarLugar(dt);
@@ -482,7 +483,7 @@ function cuadro(ms) {
 }
 const abrirAjustes = () => {
   if ($("ajustes").open) return; for (const k of ["control", "ayuda"]) for (const r of document.getElementsByName("aj-" + k)) r.checked = r.value === String(preferencias[k]);
-  for (const k of ["sensibilidad", "gsens", "gquieta", "botones", "lente"]) $("aj-" + k).value = preferencias[k]; for (const k of ["zurdo", "invertir", "ginvertir", "vibrar", "sonido"]) $("aj-" + k).checked = preferencias[k];
+  for (const k of ["sensibilidad", "gsens", "gquieta", "botones", "lente"]) $("aj-" + k).value = preferencias[k]; for (const k of ["zurdo", "autoavance", "invertir", "ginvertir", "vibrar", "sonido"]) $("aj-" + k).checked = preferencias[k];
   $("ajustes").classList.toggle("en-pausa", !!j); $("ajustes-t").textContent = !j ? "Ajustes" : preferencias.modo === "solo" ? "Pausa" : "Ajustes (la partida sigue)"; if (j) { soltarTodo(); if (preferencias.modo === "solo") { j.pausa = true; son.motor(0, false, true); } } $("ajustes").showModal(); $("ajustes").scrollTop = 0; if (!j) escuchar(true); if (!nivel) verNivel();
 };
 $("ajustes").addEventListener("input", (e) => {
@@ -515,7 +516,7 @@ for (const k in UNA_DE) if (!UNA_DE[k].includes(preferencias[k])) preferencias[k
 for (const [k, a, b] of [["sensibilidad", 0.5, 1.8], ["gsens", 0.4, 2.2], ["gquieta", 0.01, 0.25], ["botones", 0.8, 1.3], ["lente", 54, 80]]) preferencias[k] = entre(preferencias[k], a, b);
 $("ambientes").innerHTML = AMBIENTES.map((n, i) => `<label><input type="radio" name="ambiente" value="${i}"><span>${n}</span></label>`).join("");
 $("sala").value = preferencias.sala = preferencias.sala.slice(0, 20);
-const EXPLICA = { apuntar: "Giroscopio: el dron va hacia donde apuntas el celular.", volante: "Giroscopio: gira el celular como un volante. El pulgar acelera.", inclinar: "Giroscopio: inclina adelante para avanzar, a los lados para girar. Derecho, se queda quieto.", mixto: "Palancas para moverte y giroscopio para afinar la puntería.", palancas: "Sin giroscopio: dos pulgares, como un control de verdad." };
+const EXPLICA = { apuntar: "Giroscopio: el dron va hacia donde apuntas el celular.", volante: "Giroscopio: gira el celular como un volante. Botones para avanzar y dar reversa.", inclinar: "Giroscopio: adelante avanza, atrás da reversa, a los lados gira.", mixto: "Botones para moverte y giroscopio para afinar la puntería.", palancas: "Sin giroscopio: todo con botones fijos." };
 const pintarSalida = () => { for (const k of ["modo", "juego", "control", "ambiente"]) for (const r of document.getElementsByName(k)) r.checked = r.value === String(preferencias[k]); escribir("control-t", EXPLICA[preferencias.control]); $("fila-sala").hidden = preferencias.modo !== "online"; };
 $("salida").addEventListener("change", (e) => { if (e.target.type !== "radio") return; const k = e.target.name; preferencias[k] = k === "ambiente" ? Number(e.target.value) : e.target.value; guardar("preferencias", preferencias); pintarSalida(); });
 $("sala").addEventListener("input", (e) => { preferencias.sala = e.target.value; guardar("preferencias", preferencias); });

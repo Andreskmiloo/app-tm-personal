@@ -151,32 +151,26 @@ legend { font-size: 16px; line-height: 1.2; padding: 0 0 6px; color: var(--oro);
 #centrar { position: absolute; left: 50%; bottom: 8px; translate: -50% 0; width: 96px; padding: 0; background: rgb(10 10 12 / .85); }
 #centrar:active { translate: -50% 2px; }
 
-/* Palancas flotantes: toda la zona responde y la base aparece bajo el pulgar */
-.zona { position: absolute; bottom: 0; width: 40%; height: 76%; touch-action: none; }
-#zona-izq, .zurdo #zona-der { left: 0; right: auto; }
-#zona-der, .zurdo #zona-izq { right: 0; left: auto; }
-.base { position: absolute; top: calc(100% - 34px - 61px * var(--e)); width: calc(122px * var(--e)); height: calc(122px * var(--e)); translate: -50% -50%; border-radius: 50%; background: rgb(10 10 12 / .4); border: 2px solid rgb(245 240 228 / .55); pointer-events: none; }
-#zona-izq .base, .zurdo #zona-der .base { left: calc(var(--l) + 61px * var(--e)); }
-#zona-der .base, .zurdo #zona-izq .base { left: calc(100% - var(--l) - 61px * var(--e)); }
-.base.viva { background: rgb(217 18 31 / .38); }
-.base i { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; margin: -23%; border-radius: 50%; background: #d8d3c6; }
-.zona span { position: absolute; bottom: 6px; background: rgb(10 10 12 / .82); padding: 0 8px; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; }
-#zona-izq span, .zurdo #zona-der span { left: calc(var(--l) + 61px * var(--e)); right: auto; translate: -50% 0; }
-#zona-der span, .zurdo #zona-izq span { right: calc(var(--l) + 61px * var(--e)); left: auto; translate: 50% 0; }
-.apuntar #zona-der, .volante #zona-der, .inclinar #zona-der { display: none; }
-
-.accion { --d: 104px; position: absolute; padding: 0; border-radius: 50%; border: 2px solid transparent; touch-action: none; width: calc(var(--d) * var(--e)); height: calc(var(--d) * var(--e)); font-size: 18px; right: var(--x); bottom: var(--y); }
-.accion::before { content: ""; position: absolute; inset: -12px; border-radius: 50%; }
-.accion:is(.viva, :active) { translate: none; scale: .93; filter: brightness(1.3); }
-#turbo { background: rgb(242 182 50 / .92); color: var(--negro); }
-#pulso { background: rgb(200 16 28 / .94); color: #fff; }
-#turbo, #pulso { --x: calc(var(--l) + 6px); --y: 36px; }
+/* Botones fijos: cruceta a un lado; avanzar y reversa al otro; turbo y arma en la columna de al lado */
+#cruz, #marcha { position: absolute; bottom: 14px; display: grid; gap: 6px; touch-action: none; }
+#cruz { left: var(--l); width: calc(168px * var(--e)); height: calc(168px * var(--e)); grid-template: "a s b" 1fr "i . d" 1fr "c j e" 1fr / 1fr 1fr 1fr; }
+#marcha { right: var(--l); width: calc(96px * var(--e)); height: calc(168px * var(--e)); grid-template-rows: 57fr 43fr; }
+#cruz b, #marcha b, .accion { display: grid; place-items: center; border: 2px solid rgb(245 240 228 / .45); border-radius: 10px; background: rgb(14 14 17 / .72); color: var(--letra); font-size: 15px; font-weight: 700; pointer-events: none; }
+#cruz [data-b=sube] { grid-area: s; } #cruz [data-b=baja] { grid-area: j; } #cruz [data-b=izquierda] { grid-area: i; } #cruz [data-b=derecha] { grid-area: d; }
+#cruz i { width: 18px; height: 22px; background: currentColor; clip-path: polygon(100% 0, 100% 100%, 0 50%); }
+#cruz [data-b=derecha] i { rotate: 180deg; }
+#marcha b { font-size: 18px; }
+#marcha [data-b=sube] { background: rgb(242 182 50 / .92); border-color: transparent; color: var(--negro); }
+#cruz .viva, #marcha .viva { background: var(--letra); border-color: var(--letra); color: var(--negro); }
+.apuntar.v-lugar #cruz { display: none; }
+.accion { position: absolute; padding: 0; touch-action: none; pointer-events: auto; width: calc(88px * var(--e)); height: calc(81px * var(--e)); right: calc(var(--l) + 96px * var(--e) + 10px); bottom: 14px; font-size: 17px; }
+.accion:is(.viva, :active) { translate: none; filter: brightness(1.35); }
+#pulso { background: rgb(200 16 28 / .94); border-color: transparent; }
+.batalla:not(.practica) #turbo { bottom: calc(20px + 81px * var(--e)); }
 .carrera #pulso, .practica #pulso { display: none; }
-.batalla:not(.practica) #turbo { --d: 78px; --x: calc(var(--l) + 22px + 104px * var(--e)); --y: 26px; font-size: 16px; }
-.palancas #turbo, .palancas.batalla:not(.practica) #pulso { --d: 82px; --x: calc(var(--l) + 18px + 122px * var(--e)); --y: 24px; font-size: 16px; }
-.palancas.batalla:not(.practica) #turbo { --d: 78px; right: auto; left: calc(var(--l) + 18px + 122px * var(--e)); --y: 24px; }
-.zurdo .accion { right: auto; left: var(--x); }
-.zurdo.palancas.batalla:not(.practica) #turbo { left: auto; right: calc(var(--l) + 18px + 122px * var(--e)); }
+.zurdo #cruz { left: auto; right: var(--l); }
+.zurdo #marcha { right: auto; left: var(--l); }
+.zurdo .accion { right: auto; left: calc(var(--l) + 96px * var(--e) + 10px); }
 
 /* Aviso para girar el celular */
 #girar { display: none; position: fixed; inset: 0; z-index: 5; background: rgb(6 6 8 / .96); place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; font-size: 18px; }
@@ -190,15 +184,15 @@ legend { font-size: 16px; line-height: 1.2; padding: 0 0 6px; color: var(--oro);
   #pestanas button { font-size: 15px; }
   .hoja, .acciones { grid-template-columns: minmax(0, 1fr); }
   .cinco > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .zona { width: 50%; height: 44%; }
+  .estado { bottom: calc(76px + 168px * var(--e)); }
+  #centrar { bottom: calc(24px + 168px * var(--e)); }
+  .accion { right: var(--l); bottom: calc(24px + 168px * var(--e)); }
+  .zurdo .accion { left: var(--l); }
+  .batalla:not(.practica) #turbo { bottom: calc(32px + 249px * var(--e)); }
   .marcador { flex-direction: column; align-items: center; gap: 0; }
   #aviso { top: 170px; max-width: 86vw; }
   #guia { top: 84px; width: 88vw; }
   .barra { width: 84px; }
-  .batalla:not(.practica) #turbo { --x: calc(var(--l) + 24px); --y: calc(60px + 104px * var(--e)); }
-  .palancas #turbo, .palancas.batalla:not(.practica) #pulso { --x: calc(var(--l) + 14px); --y: calc(56px + 122px * var(--e)); }
-  .palancas.batalla:not(.practica) #turbo { left: calc(var(--l) + 14px); --y: calc(56px + 122px * var(--e)); }
-  .zurdo.palancas.batalla:not(.practica) #turbo { left: auto; right: calc(var(--l) + 14px); }
 }
 /* Con la barra de Safari y la de Claude queda poca altura: todo un poco más compacto */
 @media (max-height: 340px) and (orientation: landscape) {
